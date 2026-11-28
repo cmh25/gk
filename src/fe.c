@@ -176,6 +176,14 @@ K fe(K f, K a, K x, char *av) {
         else { xx=tn(0,1); ((K*)px(xx))[0]=x; xx=st(0x81,xx); }
         r=avdo(k_(wf),0,xx,avp);
       }
+      else if((!s(wf)||0x80==s(wf))&&(!strcmp(avp,"/")||!strcmp(avp,"\\"))) {
+        /* adverbed DATA value -- v/[x], v\[x], g:v/; g x converge by indexing,
+           v/[n;x] is do, v/[b;x] while.  The bare spellings v/x and n v/x are taken in
+           pgreduce_; the bracket and held-value forms arrive here. */
+        if(0x81==s(x)&&n(x)==1) { K x2=k_(((K*)px(x))[0]); _k(x); x=x2; }
+        if(0x81==s(x)&&2!=n(x)) { _k(x); r=KERR_VALENCE; }
+        else r=indexadv(k_(wf),x,'\\'==*avp);
+      }
       else { _k(x); r=KERR_TYPE; }
       break;
     }
@@ -365,6 +373,10 @@ K fe(K f, K a, K x, char *av) {
             else { _k(a); _k(x); r=KERR_TYPE; }
           }
           else { _k(a); _k(x); r=KERR_PARSE; }
+        }
+        else if((!s(wf)||0x80==s(wf))&&(!strcmp(avp,"/")||!strcmp(avp,"\\"))) {
+          /* adverbed DATA value with a controller: v/[n;x] do, v/[b;x] while */
+          r=indexdo(k_(wf),a,x,'\\'==*avp);
         }
         else if(0xcc==s(wf) || 0xcd==s(wf)) {
           if(*avp) r=avdo(k_(wf),a,x,avp);

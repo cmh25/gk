@@ -1,0 +1,51 @@
+/ do and while with a data verb: n v/x indexes n times, b v/x while b holds, \ keeps each step
+v:1 2 3 3
+p:0 0 1 2 2
+l:10 20 30 40
+2 v/0
+2 v\0
+0 v/0
+0 v\0
+2 v/0 1
+2 v\0 1
+2j v/0
+100000 v/0
+2(1 2 3 3)/0
+(1+1)v/0
+n:3;n p\4
+r:2 v\0;r
+{2 v/x}0
+{[n;x]n v\x}[3;0]
+1+2 v/0
+(2 v/0;2 v\0)
+/ bracket spelling
+v/[2;0]
+v\[2;0]
+v/[0]
+v\[0]
+(1 2 3 3)\[2;0 1]
+/ while
+f:{x<2}
+{x<2}v\0
+{x<2}v/0
+f v\0
+r:f v/0;r
+{x>0}p\4
+{0}v\0
+{x<5}(1+!9)\0
+v\[{x<2};0]
+v/[f;0]
+/ converge, and a left value that is neither, are unchanged
+v/0
+v\0
+p\4
+l v/0
+#v\0
+/ errors
+@[{-1 v/x};0;:]
+@[{2.0 v/x};0;:]
+@[{v/[-1;x]};0;:]
+@[{v/[`a;x]};0;:]
+@[{v/[1;2;x]};0;:]
+@[{2 5/x};0;:]
+\\

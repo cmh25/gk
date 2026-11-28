@@ -1873,6 +1873,24 @@ must be an int or long.
 ,,,,,0
 ```
 
+**A list as the verb** — a list is a monad of its index, so `/` and `\`
+iterate by indexing: `v/x` and `v\x` follow `x`, `v[x]`, `v[v[x]]`, … to a
+fixed point. As for a monadic function, an int on the left is a count and a
+monadic predicate is a while condition (`n v/x` is `v/[n;x]`). Any other left
+value is not a controller: `l v/x` indexes `l` by the result.
+
+```
+  p:0 0 1 2 2   / parent of each node
+  p\4
+4 2 1 0
+  2 p/4
+1
+  2 p\4
+4 2 1
+  {x>1}p\4
+4 2 1
+```
+
 **Dyadic over/scan** — there is no two-argument `f/[acc;list]` fold (that
 spelling is `eachright`); express it with an ignored third argument:
 `{z;x,y}/["";"asdf";nul]` gives `"asdf"` (see [doc/digraphs.md](digraphs.md)).

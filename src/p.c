@@ -908,6 +908,68 @@ cleanup:
   return e;
 }
 
+/* do and while with a data verb: n v/x indexes v by x n times (v@v@...x),
+   b v/x indexes while the monadic predicate b holds; \ keeps every step.
+   c is an int or long count, or a monad (the predicate rule is
+   overmonadb's: stop when the result matches 0 or 0j).  Consumes a, c, x. */
+static int indexctl(K c) { return intatom(c) || (ISF(c) && 1==ik(val(c))); }
+static int indexgo(K c, K r, i64 *i, K *e) {
+  K p; i64 b;
+  if(intatom(c)) return (*i)-->0;
+  p=fe(k_(c),0,k_(r),"");
+  if(E(p)) { *e=p; return 0; }
+  b=!s(p)&&T(p)==1?ik(p):!s(p)&&T(p)==8?jk(p):1;
+  _k(p);
+  return b!=0;
+}
+K indexdo(K a, K c, K x, int scan) {
+  K r=0,e=0,p=0,sr=0,*psr;
+  i64 i=0,j=0,m=32;
+  if(s(a)||ta>0) { e=KERR_RANK; goto cleanup; }
+  if(!indexctl(c)) { e=KERR_TYPE; goto cleanup; }
+  if(intatom(c)) {
+    i=T(c)==8?jk(c):ik(c);
+    if(i<0) { e=kerror("domain"); goto cleanup; }
+  }
+  r=k_(x);
+  if(scan) { sr=tn(0,m); psr=px(sr); psr[j++]=k_(r); }
+  while(indexgo(c,r,&i,&e)) {
+    p=kq(13,k_(a),k_(r)); EC(p);
+    _k(r); r=p;
+    if(scan) {
+      if(j==m) {
+        if(m>=VMAX/2) { e=KERR_WSFULL; goto cleanup; }
+        m<<=1; sr=kresize(sr,m); psr=px(sr);
+      }
+      psr[j++]=k_(r);
+    }
+    if(STOP) { STOP=0; e=kerror("stop"); goto cleanup; }
+    if(EXIT) { e=kerror("abort"); goto cleanup; }
+#ifdef FUZZING
+    if(--gk_budget<0) { e=kerror("limit"); goto cleanup; }
+#endif
+  }
+  if(e) goto cleanup;
+  if(scan) { _k(r); n(sr)=j; r=sr; }
+  _k(a); _k(c); _k(x);
+  return knorm(r);
+cleanup:
+  _k(r);
+  if(sr) { n(sr)=j; _k(sr); }
+  _k(a); _k(c); _k(x);
+  return e;
+}
+/* a data verb with / or \: the bracket pair v/[c;x] is do or while (a bad
+   controller is a type error), anything else converges.  Consumes a and x. */
+K indexadv(K a, K x, int scan) {
+  if(0x81==s(x) && 2==n(x)) {
+    K *q=px(x), c=k_(q[0]), y=k_(q[1]);
+    _k(x);
+    return indexdo(a,c,y,scan);
+  }
+  return scan?indexconvergescan(a,x):indexconvergeover(a,x);
+}
+
 static K A0[EVALDEPTH][256];
 
 /* A postfix node parked below the current application belongs to a pending
@@ -2713,8 +2775,8 @@ c3_apply:
             if(s(b2)) { b2=reduce(k_(b2)); if(E(b2)||EXIT) { _k(t); _k(b); _k(b0); *pA++=b2; break; } }
             else b2=k_(b2);
             if(!s(t)||0x80==s(t)) {
-              if(!strcmp(pb1,"/")) *pA++=loud(vnul(indexconvergeover(t,b2)));
-              else if(!strcmp(pb1,"\\")) *pA++=loud(vnul(indexconvergescan(t,b2)));
+              if(!strcmp(pb1,"/")) *pA++=loud(vnul(indexadv(t,b2,0)));
+              else if(!strcmp(pb1,"\\")) *pA++=loud(vnul(indexadv(t,b2,1)));
               else { _k(t); _k(b2); *pA++=KERR_RANK; }
             }
             else *pA++=loud(vnul(fe(t,0,b2,pb1)));
@@ -2727,8 +2789,27 @@ c3_apply:
           K av1=pb[1]; char *pav1=av1?px(av1):"";
           if(s(pb[2])) { t=reduce(k_(pb[2])); if(E(t)) { _k(a); _k(b); *pA++=t; break; } _k(pb[2]); pb[2]=t; }
           if(pav1&&*pav1)  {
-            if(!strcmp(pav1,"/")) *pA++=loud(vnul(indexconvergeover(a,k_(pb[2]))));
-            else if(!strcmp(pav1,"\\")) *pA++=loud(vnul(indexconvergescan(a,k_(pb[2]))));
+            /* n v/x, b v/x: an int count or a monadic predicate parked to the
+               left makes it do or while, as for a monadic lambda.  Any other
+               left value stays put and indexes the converge result (`l v/x`). */
+            if((!strcmp(pav1,"/")||!strcmp(pav1,"\\"))&&0x81!=s(pb[2])
+               &&pA>A&&i<nx-1&&0xc0==s(px[i+1])&&ik(px[i+1])==0xff
+               &&left_arg_available_(&pA[-1],1,i+1<nx&&all_assign_targets_(px,nx,i+1,A,pA))) {
+              if(s(pA[-1])) {
+                t=reduce(pA[-1]);
+                pA[-1]=t;
+                if(E(t)||EXIT) { ++i; _k(a); _k(b); break; }
+              }
+              if(indexctl(pA[-1])) {
+                ++i;
+                t=*--pA;
+                *pA++=loud(vnul(indexdo(a,t,k_(pb[2]),'\\'==*pav1)));
+                _k(b);
+                break;
+              }
+            }
+            if(!strcmp(pav1,"/")) *pA++=loud(vnul(indexadv(a,k_(pb[2]),0)));
+            else if(!strcmp(pav1,"\\")) *pA++=loud(vnul(indexadv(a,k_(pb[2]),1)));
             else { _k(a); _k(b); *pA++=KERR_RANK; break; }
           }
           _k(b);
