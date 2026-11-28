@@ -6,7 +6,10 @@
  *       -> "111111111011111111100"
  *
  * The ABI is just gk char vectors (type -3): each big integer is its base-10
- * string.
+ * string.  bcmp returns an int atom, bdivmod a 2-item list of strings.
+ *
+ * There is no floating point here on purpose: for N decimal digits, scale by
+ * 10^N (or 10^2N under bsqrt) and stay in integers.
  *
  * Build:  make   (gcc -O2 -shared -fPIC -I<gkdir> bignum.c -o bignum.so -lgmp) */
 #include <gmp.h>
@@ -107,4 +110,61 @@ GK_FN K bfac(K a) {
   mpz_t r; mpz_init(r);
   mpz_fac_ui(r, ni);
   K k = mkz(r); mpz_clear(n); mpz_clear(r); return k;
+}
+
+/* ---- floor(sqrt(n)); n must be non-negative ------------------------------- */
+GK_FN K bsqrt(K a) {
+  mpz_t n;
+  if (!getz(a, n)) return gk_err("domain");
+  if (mpz_sgn(n) < 0) { mpz_clear(n); return gk_err("domain"); }
+  mpz_sqrt(n, n);
+  K r = mkz(n); mpz_clear(n); return r;
+}
+
+/* ---- compare: -1, 0 or 1 as an int atom.  The C symbol is not "bcmp": libc
+   owns that name, and exporting it from a shared object would interpose it. */
+GK_FN K bcompare(K a, K b) {
+  mpz_t x, y;
+  if (!getz(a, x)) return gk_err("domain");
+  if (!getz(b, y)) { mpz_clear(x); return gk_err("domain"); }
+  int c = mpz_cmp(x, y);
+  mpz_clear(x); mpz_clear(y);
+  return gk_mki(c < 0 ? -1 : c > 0);
+}
+
+/* ---- gcd: always non-negative; gcd(0,0) is 0 ------------------------------ */
+BIGNUM_DYAD(bgcd, mpz_gcd(x, x, y))
+
+/* ---- base ^ exp mod m: exp non-negative, m non-zero.  The result follows
+   bmod: it takes the sign of m. ------------------------------------------- */
+GK_FN K bpowm(K a, K b, K c) {
+  mpz_t x, e, m;
+  if (!getz(a, x)) return gk_err("domain");
+  if (!getz(b, e)) { mpz_clear(x); return gk_err("domain"); }
+  if (!getz(c, m)) { mpz_clear(x); mpz_clear(e); return gk_err("domain"); }
+  if (mpz_sgn(e) < 0 || mpz_sgn(m) == 0) {
+    mpz_clear(x); mpz_clear(e); mpz_clear(m); return gk_err("domain");
+  }
+  mpz_powm(x, x, e, m);                    /* 0 <= x < |m| */
+  if (mpz_sgn(m) < 0 && mpz_sgn(x) > 0) mpz_add(x, x, m);
+  K r = mkz(x); mpz_clear(x); mpz_clear(e); mpz_clear(m); return r;
+}
+
+/* ---- (quotient;remainder) in one division.  Both are FLOORED, so
+   a = q*b + r always holds and r matches bmod; q differs from bdiv (which
+   truncates) when the operands have opposite signs. ----------------------- */
+GK_FN K bdivmod(K a, K b) {
+  mpz_t x, y, r;
+  if (!getz(a, x)) return gk_err("domain");
+  if (!getz(b, y)) { mpz_clear(x); return gk_err("domain"); }
+  if (mpz_sgn(y) == 0) { mpz_clear(x); mpz_clear(y); return gk_err("domain"); }
+  mpz_init(r);
+  mpz_fdiv_qr(x, r, x, y);
+  K kq = mkz(x), kr = mkz(r);
+  mpz_clear(x); mpz_clear(y); mpz_clear(r);
+  if (gk_iserr(kq)) { if (!gk_iserr(kr)) gk_unref(kr); return kq; }
+  if (gk_iserr(kr)) { gk_unref(kq); return kr; }
+  K l = gk_mkkv(2);
+  gk_kv(l)[0] = kq; gk_kv(l)[1] = kr;
+  return l;
 }
