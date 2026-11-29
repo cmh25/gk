@@ -18,17 +18,25 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Upload and deploy are separate jobs on purpose: with both in one job,
+# deploy-pages can look for the artifact before the artifact service lists it
+# and fail with 'No artifacts named "github-pages" were found' (v5.5.3 did).
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web            # serve web/ as the site root
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web            # serve web/ as the site root
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
