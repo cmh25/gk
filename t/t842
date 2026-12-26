@@ -1,0 +1,77 @@
+/ a fixed dyad left of dot takes the right side as its argument LIST, as any function does (dot used to hand it over whole, as @ does)
+p:(1,)
+p[]
+p[nul]
+p nul
+p . nul
+p . *()
+p . ()
+.[p;()]
+(1,) . ()
+(1,).()
+/ a typed empty list is the prototype call
+p . !0
+p . 0#0.0
+p . ""
+p . 0#`
+p . !0j
+.[p;!0]
+/ a list of one is its item, and an atom is the argument
+p . ,2
+p . ,2 3
+p . 2
+p . ,nul
+.[p;,2 3]
+/ more than one argument is a valence error
+@[{p . x};2 3;:]
+@[{.[p;x]};2 3;:]
+@[{p . x};(2 3;4);:]
+@[{(1,) . x};2 3 4;:]
+/ @ and juxtaposition still hand the list over
+p@2 3
+p 2 3
+p@()
+/ the lambda and the bracket projection say the same
+{1,x} . ()
+,[1;] . ()
+{1,x} . !0
+@[{{1,x} . x};2 3;:]
+/ every kind of fixed dyad
+(1+) . ,2
+(1+) . ,2 3
+(1+) . !0
+@[{(1+) . x};();:]
+@[{(1+) . x};2 3;:]
+(1 2 3@) . ()
+(1 2 3@) . ,1
+(1 2 3@) . ,1 2
+d:.((`a;1);(`b;2))
+(d@) . ()
+(d@) . ,`a
+(d .) . ,`a
+(d .) . ()
+(1 2 in) . ,2 3
+@[{(1 2 in) . x};2 3;:]
+(1+/) . ,2 3
+(1+/) . !0
+@[{(1+/) . x};2 3;:]
+(1+\) . ,2 3
+("ab",) . ,"c"
+("ab",) . ""
+/ through a name, in a lambda, and under each
+q:1+
+q . ,2
+{q . x}[,2]
+{q . x}[!0]
+q .'(,2;,3)
+p .'((),2;!0;())
+/ a do held as a value (3 f/) applies through dot like the rest (in brackets it was a type error)
+h:(3{x*2}/)
+h 5
+h . ,5
+.[h;,5]
+h . 5
+@[{h . x};5 6;:]
+/ a fixed dyad on the right is still not an argument list
+@[{(1,) . (2,)};0;:]
+\\

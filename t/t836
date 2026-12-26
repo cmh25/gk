@@ -1,0 +1,101 @@
+/ more arguments than a function has parameters is a valence error, whether the slots are filled or empty; and a symbol handle takes a lambda as its argument
+k:{1}
+w:{x+y}
+t:{x+y+z}
+/ a function that names no parameter has valence 1: it takes one argument and ignores it
+val k
+k[]
+k[5]
+k 5
+k . ,5
+@[k;5;:]
+@[{k[1;2]};0;:]
+@[{k[;1]};0;:]
+@[{k[1;]};0;:]
+@[{{1}[1;2;3]};0;:]
+.[k;1 2;:]
+@[{k . 1 2};0;:]
+/ an empty slot is a parameter position: three slots for two parameters
+@[{w[;;1]};0;:]
+@[{w[1;;]};0;:]
+@[{w[;1;2]};0;:]
+@[{w[1;2;3]};0;:]
+@[{t[;;;1]};0;:]
+@[{{[a;b]a}[;;1]};0;:]
+@[{{[a]a}[;1]};0;:]
+@[{{x}[;]};0;:]
+@[{w[;;]};0;:]
+@[{k[;]};0;:]
+/ slots up to the valence still project
+w[;1]
+w[1;]
+w[;]
+w[;][1;2]
+w[;1] 2
+t[;;1]
+t[;2;]
+t[;2;][1;3]
+/ a projection has the slots its function has left
+p:t[1]
+p[;2]
+p[;2] 3
+p[2;3]
+@[{p[;;2]};0;:]
+@[{p[2;3;4]};0;:]
+/ amend calls its function with one argument, or with two when there is a y
+@[1 2 3;0;{9}]
+.[1 2 3;,0;{9}]
+@[{@[1 2 3;0;{9};5]};0;:]
+@[{.[1 2 3;,0;{9};5]};0;:]
+@[1 2 3;0;{y;9};5]
+/ each with two lists calls it with two; over, scan and each with one list call it with one
+@[{k'[1 2;3 4]};0;:]
+k'1 2 3
+k/1 2 3
+k\1 2 3
+5 k/1 2 3
+k/[5;1 2 3]
+/ a lambda out of db is held unparsed: its slots are counted the same way
+g:db bd w
+val g
+@[{g[;;1]};0;:]
+g[;1]
+g[1;2]
+h:db bd k
+@[{h[1;2]};0;:]
+@[{h[;1]};0;:]
+h[]
+h 5
+/ a symbol handle applies to a lambda the way it applies to any other argument
+g:{x+1}
+h:{x 4}
+i:{x}
+a:10 20 30
+`h {x+1}
+`h g
+`h i
+`i g
+`i {x+1}
+(`i) g
+(`i g) 3
+`i g 3
+1+`h g
+{`h {x+1}}[]
+{c:7;`h {x+c}}[]
+`h {x+y}[1]
+`h[g]
+`h@g
+`h . ,g
+`g 3
+`a 1
+`undef 1
+/ a handle to data indexes, and a lambda is not an index
+@[{`a {x}};0;:]
+@[{`a g};0;:]
+@[{a g};0;:]
+@[{`undef {x}};0;:]
+/ a handle to a function of two parameters projects
+`w g
+/ before an adverbed lambda the symbol is a seed, as any value is
+`h {x+1}/
+\\

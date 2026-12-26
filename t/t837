@@ -1,0 +1,82 @@
+/ a function's display reads back as that function: a space sets off a dot, a named verb or a file verb from a number, a symbol or a name it would run into
+/ rt f: the text of f, the type of that text read back, and whether it prints the same again
+rt:{(5:x;4:. 5:x;(5:x)~5:. 5:x)}
+d:.((`a;1);(`b;2))
+/ the dot verb after a number: 1 2 3. is a float vector
+p:(1 2 3) .
+p
+p 1
+(. 5:p) 1
+rt[p]
+rt[(1) .]
+rt[(-1 -2) .]
+rt[(,1) .]
+rt[(!0) .]
+rt[(1.5) .]
+rt[(1j) .]
+rt[(0N) .]
+rt[(`d) .]
+rt[(`a`b) .]
+rt[("abc") .]
+rt[{x} .]
+rt[(1 2 3) ./]
+rt[(1 2 3) .']
+rt[(`d) .']
+/ a named verb after a number or a symbol: `ain is a symbol, 1jd a long then d
+q:(`a) in
+q
+q `a`b
+(. 5:q) `a`b
+rt[q]
+rt[(`a`b) in]
+rt[(`) in]
+rt[(`a.b) in]
+rt[(1) in]
+rt[(1 2 3) in]
+rt[(1j) in]
+rt[(1 2j) in]
+rt[(0N) in]
+rt[(!0) in]
+rt[(1.5) atan2]
+rt[(1.5 2.5) atan2]
+rt[(1.5e) atan2]
+rt[(0n) atan2]
+rt[(0i) atan2]
+rt[(1) jd]
+rt[(1.5) exp]
+rt[(1 2 3) dot]
+rt[(`a) in']
+rt[(`a) in/]
+rt[(1 2 3) abs']
+/ a file verb after a number or a symbol: `f0: is a symbol then a colon
+rt[(`f) 0:]
+rt[(`f) 1:]
+rt[(1) 0:]
+/ two names in a composition
+rt[abs floor]
+rt[abs floor sqr]
+rt[(abs floor)']
+rt[(abs floor)/]
+rt[(1 in) abs]
+rt[(`a in) abs]
+rt[(1 2 3 .) abs]
+/ no space where the two parts cannot run together
+rt[(1) +]
+rt[(1 2 3) +]
+rt[(1.5) *]
+rt[(`a) ,]
+rt[("abc") in]
+rt[("f") 0:]
+rt[(1;"a") in]
+rt[{x} in]
+rt[(1 2 3) +/]
+rt[(1.5) +/]
+rt[- abs]
+rt[abs -]
+rt[{x} abs]
+rt[(1+) abs]
+rt[abs']
+/ in a list and in a dict
+(1 2 3 .;`a in;abs floor)
+.((`f;1 2 3 .);(`g;`a in))
+\\

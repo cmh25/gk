@@ -117,8 +117,8 @@ K dget(K d, char *key) {
 /* One name segment, as the lexer reads a bare name: a letter, then letters or
  * digits -- n chars, n>0.  No '_' ('_' is the drop verb, so a_b is a _ b), no
  * '.', nothing else.  dkeyok below is one segment.  (The printer's vname in
- * k.c is a different, looser test -- whether the bare spelling re-lexes as the
- * same symbol -- since `a.1 or `a. print bare but can never be names.) */
+ * k.c is the path form of this test -- segments joined by single dots, with
+ * an optional leading dot -- so `a.b prints bare but is a path, not a key.) */
 int nameseg(char *s, i64 n) {
   if(n<1||!isalpha((unsigned char)s[0])) return 0;
   for(i64 i=1;i<n;i++) if(!isalnum((unsigned char)s[i])) return 0;
@@ -133,6 +133,7 @@ int nameseg(char *s, i64 n) {
  * dset (named and indexed amend, the C API), the make-dict verb (v.c valuecb,
  * both the triple and the pair form) and db (a dict arriving over the wire). */
 int dkeyok(char *key) { return key && nameseg(key,(i64)strlen(key)); }
+int dempty(K d) { return 0x80==s(d) && !n(((K*)px(d))[0]); }
 
 K dset(K d, char *key, K val) {
   K k,v,m,*pd,*pv,cp=0;

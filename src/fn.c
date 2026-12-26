@@ -606,7 +606,10 @@ static K fnd_(K f) {
     if(s!=2 && ff>ff0 && (ff[-1]=='('||ff[-1]=='['||ff[-1]=='{') && *ff=='/') { ++ff; while(*ff&&*ff!='\n') ++ff; --ff; continue; }
     first=0; if(*ff=='\n') first=1;
 
-    if(*ff=='"') { params=0; while(*ff&&*ff=='"') ff=xeqs(ff); }
+    /* a string is skipped whole, except from inside a name or a symbol: there
+       the quote ends the token like any other character (see state 106), and
+       the string is skipped on the next pass, from the state that follows. */
+    if(*ff=='"' && s!=7 && s!=101 && s!=105 && s!=106 && s!=11 && s!=15 && s!=16) { params=0; while(*ff&&*ff=='"') ff=xeqs(ff); }
     if(!*ff) { r=KERR_PARSE; goto cleanup; }
     switch(s) {
     case 0:
@@ -633,8 +636,8 @@ static K fnd_(K f) {
          an identifier, so {`x`y} grew phantom x/y parameters (valence 2). */
       if(isalnum((unsigned char)*ff)) s=101;
       else if(*ff=='`') s=101;
-      else if(*ff=='}') s=2;
-      else s=6;
+      else if(*ff=='.'&&isalpha((unsigned char)ff[1])) s=101;
+      else { s=6; --ff; }
       break;
     case 2:
       r=KERR_PARSE; goto cleanup;
@@ -664,8 +667,8 @@ static K fnd_(K f) {
       /* mirror state 106 (see state 101) */
       if(isalnum((unsigned char)*ff)) s=105;
       else if(*ff=='`') s=105;
-      else if(*ff=='}') s=2;
-      else s=6;
+      else if(*ff=='.'&&isalpha((unsigned char)ff[1])) s=105;
+      else { s=6; --ff; }
       break;
     case 6:
       if(*ff=='}') s=2;
@@ -677,10 +680,19 @@ static K fnd_(K f) {
       else s=6;
       break;
     case 106:
+      /* a symbol is read the way the lexer reads it (lex.c gsym_): a dot that a
+         letter follows joins the next segment, so the y of `pt.y is part of
+         the symbol.  Leaving on the dot sent that segment back through the
+         identifier scanner, and {`pt.y} grew phantom x/y parameters.
+         The character that ends a symbol or a name belongs to what follows:
+         it is handed back (--ff) to the generic state, never swallowed.  A
+         swallowed backtick turned the y of d`y into a parameter, a swallowed
+         brace made {ns.f{x}} a parse error, and a string skipped from inside
+         a token glued {f"abc"x} into one identifier fx (t835). */
       if(isalnum((unsigned char)*ff)) s=106;
       else if(*ff=='`') s=106;
-      else if(*ff=='}') s=2;
-      else s=6;
+      else if(*ff=='.'&&isalpha((unsigned char)ff[1])) s=106;
+      else { s=6; --ff; }
       break;
     case 7:
       if(*ff=='}') {
@@ -720,7 +732,7 @@ static K fnd_(K f) {
         }
       }
       else { /* no implicit xyz if there are formal parameters */
-        s=6; SB(b,bm,j,0); j=0;
+        s=6; --ff; SB(b,bm,j,0); j=0;   /* see state 106 */
         if(!ffq) { /* no implicit xyz if there are formal parameters */
           if(!vx && !strcmp(b,"x")) { vx=1; SB(v,vm,q,sp(b)); q++; }
           if(!vy && !strcmp(b,"y")) { if(!vx) { vx=1; SB(v,vm,q,sp("x")); q++; } vy=1; SB(v,vm,q,sp("y")); q++; }
@@ -743,20 +755,17 @@ static K fnd_(K f) {
     case 11: /* .z.s */
       if(isalnum((unsigned char)*ff)) s=11;
       else if(*ff=='.') s=11;
-      else if(*ff=='}') s=2;
-      else s=1;
+      else { s=1; --ff; }   /* see state 106 */
       break;
     case 15: /* .z.s */
       if(isalnum((unsigned char)*ff)) s=15;
       else if(*ff=='.') s=15;
-      else if(*ff=='}') s=2;
-      else s=5;
+      else { s=5; --ff; }
       break;
     case 16: /* .z.s */
       if(isalnum((unsigned char)*ff)) s=16;
       else if(*ff=='.') s=16;
-      else if(*ff=='}') s=2;
-      else s=6;
+      else { s=6; --ff; }
       break;
     default: { r=KERR_PARSE; goto cleanup; }
     }
@@ -851,11 +860,22 @@ K fne_(K f, K x, char *av) {
 
   pf=px(f);
   px=px(x);
+  /* a lambda fresh out of db carries the sender's valence and no parse.  Parse
+     it before the valence is read, so that every arity test below goes by this
+     build's own scan of the text (it used to be parsed only at the call, after
+     the tests). */
+  if(6==T(pf[2])) { K p=fnd(f); if(p) { _k(f); _k(x); --d; return p; } }
   n=(u64)FN_VALENCE(pf[3]);
   int fmidx=FN_FMIDX(pf[3]); /* !=0: force monad {Vx}, FM[]/P index of V */
 
   u64 inc=0; i(nx,if(px[i]==inull)++inc)
   nn=nx-inc; //  if there are inulls, number of inulls must less than or equal to nx
+  /* more slots than parameters is a valence error, however many of the slots
+     are filled.  {x+y}[;;1] projected (one argument given, two wanted) and
+     failed only once the gaps were filled; and a niladic lambda, whose valence
+     is 1 (ref.md, Minimum Valence is 1), took any list: {1}[1;2] and {1}[;1]
+     ran the body.  An adverb settles its own arity below (t836). */
+  if((!av||!*av) && nx>(n?n:1)) { r=KERR_VALENCE; --d; goto cleanup; }
   /* Project condition.  Without av, project on any short-fill.
      With av, project only when av is exactly "'" (each) -- "/"/"\\"
      and friends consume args (over/scan with optional seed take 1 or
@@ -892,7 +912,6 @@ K fne_(K f, K x, char *av) {
     --d;
     return wrap_proj(t, args);
   }
-  if(nx!=n && nx!=1 && n!=0 && (!av||!*av)) { r=KERR_VALENCE; --d; goto cleanup; }
   if(av&&*av) {
     if(inc) { r=KERR_VALENCE; --d; goto cleanup; } /* TODO: {y}'[!5;] */
     if(n==0) r=avdo(k_(f),0,k_(x),av);
@@ -925,7 +944,6 @@ K fne_(K f, K x, char *av) {
     else { r=KERR_VALENCE; --d; goto cleanup; }
   }
   else {
-    if(6==T(pf[2])) { K p=fnd(f); if(p) { _k(f); _k(x); --d; return p; } fmidx=FN_FMIDX(pf[3]); }
     /* force-monad fast path: {Vx} collapses to the monadic primitive,
        skipping scope setup + pgreduce.  fmidx!=0 holds the FM[] index;
        valence is 1 so the lone arg is px[0]. */
@@ -1106,7 +1124,7 @@ K fne(K f, K x, char *av) {
   /* f/[n;x] / f\[n;x]: bracket do/while for a val-1 projection or
      composition -- the rule av.c applies to the infix spelling.  Lambdas
      keep the fne_ path below; 0xda keeps fapply's 0xc6 peel. */
-  if(av && ('/'==*av||'\\'==*av) && !av[1] && (0xd9==s(f)||0xc5==s(f))
+  if(av && ('/'==*av||'\\'==*av) && !av[1] && (0xd9==s(f)||0xc5==s(f)||0xd0==s(f)||0xd7==s(f))
      && 0x81==s(x) && 2==n(x)) {
     K vf=val(f);
     if(!E(vf) && 1==ik(vf)) {
@@ -1150,6 +1168,74 @@ static K fapply_impl(K f, K x, char *av_outer) {
       K a=k_(pxk[0]); K x1=k_(pxk[1]);
       _k(x);
       return fe(f,a,x1,0);
+    }
+    /* The same for a PRIMITIVE with two arguments.  Peeled, the adverb rides
+       along as a string that fe()'s dyadic primitive arm never reads, so a
+       held +/ applied in brackets was plain +: h:+/; h[2 3;2 3] gave 4 6
+       where 2 3 h 2 3 and +/[2 3;2 3] are each-right, and h[2 3;] projected
+       + alone (t845).  The wrapper's own dyadic arm in fe() runs the adverb,
+       and projects WITH it on an elided slot.
+       A composition, a fixed dyad and a data value go there too: peeled they
+       reach arms that know nothing of do/while, so h:c/; h[10;2.5],
+       h:(1+)/; h[2;1] and h:v/; h[10;1] were type errors where c/[10;2.5]
+       and the infix spellings work. */
+    {
+      K wf0=pw[0];
+      int wdata=!s(wf0)||0x80==s(wf0);
+      if((!av_outer || !*av_outer) && T(pw[1])==-3 && n(pw[1])>0 && 0x81==s(x)
+         && (0xc0==s(wf0)||0xc5==s(wf0)||0xd0==s(wf0)||0xd7==s(wf0)
+             ||0xc6==s(wf0)||0xc7==s(wf0)||wdata)) {
+        if(n(x)==2) {
+          K *pxk=px(x);
+          K a=k_(pxk[0]); K x1=k_(pxk[1]);
+          _k(x);
+          return fe(f,a,x1,0);
+        }
+        if(wdata) return fe(f,0,x,0);  /* v/[x]: fe counts the arguments */
+      }
+      /* More adverbs over an adverbed data value (h:v\\; h'[x]): there is no
+         bare verb to peel down to, so they join the wrapper's own and fe()
+         runs the lot. */
+      if(wdata && av_outer && *av_outer && T(pw[1])==-3 && n(pw[1])>0
+         && strlen((char*)px(pw[1]))+strlen(av_outer)<255) {
+        char avc[256];
+        snprintf(avc,sizeof(avc),"%s%s",(char*)px(pw[1]),av_outer);
+        K w=tn(0,2),*pw2=px(w);
+        pw2[0]=k_(wf0);
+        pw2[1]=tnv(3,strlen(avc),xmemdup(avc,1+strlen(avc)));
+        _k(f);
+        f=st(0xda,w);
+        if(0x81==s(x) && 1==n(x)) { K x0=k_(((K*)px(x))[0]); _k(x); return fe(f,0,x0,0); }
+        if(0x81==s(x) && 2==n(x)) {
+          K *pxk=px(x);
+          K a=k_(pxk[0]); K x1=k_(pxk[1]);
+          _k(x);
+          return fe(f,a,x1,0);
+        }
+        return fe(f,0,x,0);
+      }
+      /* Two slots with one left open project the adverbed verb itself,
+         whatever it is made of, as the same brackets written straight after
+         the verb do: h:f/; h[10 20;] was a valence error for a lambda where
+         f/[10 20;] is the projection {x+y}/[10 20;]. */
+      if((!av_outer || !*av_outer) && T(pw[1])==-3 && n(pw[1])>0 && 0x81==s(x) && 2==n(x)) {
+        K *pxk=px(x);
+        if(pxk[0]==inull || pxk[1]==inull) {
+          K a=k_(pxk[0]); K x1=k_(pxk[1]);
+          _k(x);
+          return fe(f,a,x1,0);
+        }
+      }
+      /* One argument to an adverbed builtin: peeled, it reaches the bare
+         builtin's arm, which applies it once and never looks at the adverb --
+         h:mul/; h[2 3 4] was the projection mul[2 3 4] where mul/2 3 4 is
+         24, and h:floor\\; h[2.5] was 2.0, one step, not the scan. */
+      if((!av_outer || !*av_outer) && T(pw[1])==-3 && n(pw[1])>0 && 0x81==s(x) && 1==n(x)
+         && (0xc6==s(wf0)||0xc7==s(wf0))) {
+        K x0=k_(((K*)px(x))[0]);
+        _k(x);
+        return fe(f,0,x0,0);
+      }
     }
     K wf=k_(pw[0]);
     K wav=pw[1];

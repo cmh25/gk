@@ -1,0 +1,122 @@
+/ nul as the target of an amend is the empty dict, at every level of a path
+@[nul;`a;:;9]
+@[nul;`a`b;:;9 8]
+@[nul;`a;{9}]
+@[nul;`a;,;9]
+@[nul;(`a`b;`c);:;9]
+.[nul;`a;:;9]
+.[nul;`a`b;:;9]
+.[nul;,`a;:;9]
+.[nul;(`a`b;`c);:;9 8]
+.[nul;`a`b`c;{x,7}]
+.[nul;(`a;`b`c);:;9]
+/ nothing was put in: still nul
+4:@[nul;();:;9]
+4:@[nul;nul;:;9]
+4:@[nul;();{9}]
+4:.[nul;nul;:;9]
+4:.[nul;(nul;`a);:;9]
+4:.[nul;(`a;());:;9]
+4:.[nul;(`a;nul);:;9]
+/ the whole of nul is replaced, as before
+.[nul;();:;9]
+.[nul;();,;9]
+/ any other index is an index into an empty dict
+@[{.[nul;x;:;9]};0;:]
+@[{.[nul;x;:;9]};,0;:]
+@[{.[nul;x;{9}]};0;:]
+@[{@[nul;x;:;9]};0;:]
+@[{@[nul;x;:;9]};0 1;:]
+@[{.[nul;nul;:;x]};9 8;:]
+@[{@[nul;`a;+;x]};9;:]
+/ a key that is not there yet is nul to the function, anywhere in a path
+d:.((`a;1);(`b;2))
+.[d;`zz;{x}]
+.[d;`zz;,;9]
+@[d;`zz;,;9]
+.[d;`zz`y;,;9]
+.[d;(`zz`yy;`y);:;9 8]
+.[.();(nul;`a);:;9]
+d
+/ a key is made by what is put under it: a path that reaches nothing leaves it out
+.[d;(`zz;());:;9]
+.[d;(`zz;);-]
+.[.();(`b`c;);-]
+.[.();(`a;`b`c;);:;9]
+e:.((`a;1 2);(`b;3 4))
+.[e;(`a`zz;);-]
+.[e;(`a`zz;);,;9]
+.[`e;(`zz;`y;);:;9]
+e
+.[(.();nul);(nul;`a;);:;9]
+/ ... but nul put under a key is put there
+.[.();`a`b;:;nul]
+.[.();`a;{x}]
+.[.,(`b;nul);(`b;);-]
+/ an undefined name is nul
+u1[`a]:5
+u1
+u2[`a;`b]:5
+u2
+u3[`a`b;`c]:5 6
+u3
+u4[`a],:5
+u4
+u5[`a;`b],:5
+u5
+u6[`a;`b;`c]:5
+u6
+r:u7[`a;`b]:5
+r
+u8[]:5
+4:u8
+@[`u9;`a;:;5]
+u9
+@[`ua;`a`b;:;5 6]
+ua
+.[`ub;`a`b;:;5]
+ub
+@[`uc;`a;{9}]
+uc
+.[`.k.ud;`a`b;,;5]
+ud
+@[`ue;();:;5]
+4:ue
+@[{. x};"uf[0]:5";:]
+@[{. x};"uf";:]
+@[{. x};".[`ug;0;:;5]";:]
+@[{. x};"ug";:]
+/ ... and so is a name that holds nul
+n1:nul
+n1[`a]:5
+n1
+n2:nul
+n2[`a;`b]:5
+n2
+n3:nul
+n3[`a`b]:5 6
+n3
+{x[`a]:5;x}nul
+@[(nul;1 2);0;{x[`a]:5;x}]
+n4:nul
+{n4[`a]::5}[]
+n4
+n5:nul
+@[{. x};"n5[0]:5";:]
+4:n5
+/ a symbol index into a list is a type error, and nothing is stored
+v:1 2 3
+@[{@[v;x;:;9]};`a;:]
+@[{@[v;x;+;9]};`a`b;:]
+@[{.[(1 2;3 4);x;:;9]};(0;`a);:]
+@[{. x};"v[`a]:5";:]
+@[{. x};"r:v[`a]:5";:]
+@[{. x};"v[`a]+:5";:]
+v
+l:(1 2;3 4)
+@[{. x};"l[0;`a]:5";:]
+l
+@[{1 2 3 di x};`a;:]
+@[`v;1;:;8]
+v
+\\

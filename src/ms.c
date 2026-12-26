@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <string.h>
 #include "k.core/x.h"
 
 static char *b;
@@ -32,5 +33,14 @@ int mprintf(const char *f, ...) {
 }
 
 const char *mbuffer(void) { return b?b:""; }
+size_t mlen(void) { return l; }
+
+/* open a one-space gap at offset at of what has been printed so far */
+int mgap(size_t at) {
+  if(at>l || mprintf(" ")<0) return -1;
+  memmove(b+at+1,b+at,l-1-at);
+  b[at]=' ';
+  return 0;
+}
 void mreset(void) { l=0; if(b) b[0]=0; }
 void mfree(void) { xfree(b); b=0; l=c=0; }

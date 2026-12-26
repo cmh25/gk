@@ -1155,15 +1155,29 @@ static void deliver_message(ipc_conn *c) {
                      : KERR_LENGTH;
   if(E(msg)) {
     /* Bad payload from peer. For a sync request we still owe the peer a
-     * MSG_SYNC_ERR so it doesn't block. For other msgtypes we just drop;
-     * any local sync waiter will be woken by the conn close that follows
-     * if the stream is corrupt enough to matter. */
+     * MSG_SYNC_ERR so it doesn't block. An async message is dropped. */
     if(msgtype == MSG_SYNC_REQ) {
       /* send_error bd-ENCODES the payload; the raw send_frame here shipped a
          bare string, which the peer's unconditional db_ then failed to decode
          -- so the waiter never woke, the exact hang this branch exists to
          prevent. */
       send_error(fd, msg);
+    }
+    else if((msgtype == MSG_SYNC_RSP || msgtype == MSG_SYNC_ERR)
+            && c->waiting_sync && !c->sync_have) {
+      /* The answer to a parked sync call does not decode: a closure whose
+         text this build cannot parse (one from a newer peer, say), or a
+         damaged payload.  The frame itself was sound, so the stream is in
+         step, no close follows, and nothing else would ever wake the caller
+         -- it sat in ipc_send_sync forever.  Its call fails with the decode
+         error instead, delivered the way a remote error is. */
+      const char *m = (msg < EMAX) ? E[msg] : sk(msg);
+      size_t mlen = strlen(m);
+      K str = tn(3, (i64)mlen);
+      memcpy(px(str), m, mlen);
+      c->sync_have     = 1;
+      c->sync_is_err   = 1;
+      c->sync_response = str;
     }
     if(msg >= EMAX) _k(msg);
     return;
@@ -1311,6 +1325,8 @@ void ipc_handle_pollfd(int fd, short revents) {
   /* fuzz: ipc_extra_pollfds returns 0, so this is unreachable. Defensive. */
   (void)fd; (void)revents; return;
 #else
+  if(fd < 0) return;  /* poll reports nothing for a negative fd, and a closed
+                         listener is -1: it must not match one here */
   if(fd == listen_iter_fd) {
     if(revents & POLLIN) handle_accept(fd, IPC_MODE_ITER);
     return;

@@ -1,0 +1,92 @@
+/ a bracket application left of a trailing adverbed verb or of a train is a left operand, as a literal is; brackets chain behind a parenthesised head
+f:!10
+m:(1 2;3 4)
+x:,(1 2;3 4)
+/ a trailing adverbed verb: f[1]+/ is 1+/ (it was a parse error)
+1+/
+f[1]+/
+(f[1])+/
+(f 1)+/
+f[1]+'
+f[1]+\
+f[1],/
+m[1;0]+\
+(1 2 3)[1]+/
+sin[0]+/
+(f[1]+/)2 3
+g:f[1]+/
+g 2 3
+f[1]+/2 3
+/ a train after the application: f[1]+- is 1+- (it was a type error)
+1+-
+f[1]+-
+(f 1)+-
+(f[1])+-
+(1+-)5
+(f[1]+-)5
+((f 1)+-)5
+3-2+
+f[3]-f[2]+
+(f[3]-f[2]+)1
+f[1]+f[2]*
+(f[1]+f[2]*)5
+f[1]+-*
+f[1]+/-
+(f[1]+/-)2 3
+sin[0]+-
+2+f[1]+-
+(1 2 3)[1]+-
+f[1]-abs
+(f[1]-abs)5
+/ a group around an expression is a value in front of a train (its operands were dropped: ++-)
+(1+2)+-
+((1+2)+-)5
+(#f)+-
+(-3)+-
+/ a group around a verb is still a member of the train
+(+)+-
+(+/)+-
+(sin)+-
+/ an application that returns a function reads as a name holding that function does
+q:{{x*2}}
+nm:q[1]
+nm+-
+q[1]+-
+@[.;"(nm+-)5";:]
+@[.;"(q[1]+-)5";:]
+(nm(+-))5
+(q[1](+-))5
+/ a train that opens with a builtin is not affected
+(q[1] abs floor)5
+/ brackets chain behind a parenthesised head (it was a parse error)
+(m)[1][0]
+(x 0)[1][0]
+(1 2;3 4)[1][0]
+(x)[0][1][0]
+(m)[1][0]+1
+(m)[1][0],7
+(m)[][1]
+(f)[2 3][0]
+{(x)[1][0]}m
+(m)[a:1][a-1]
+({x+y})[1][2]
+(+)[1;][2]
+@[.;"(f)[2][]";:]
+@[.;"(nosuch)[1][0]";:]
+/ and an adverb may follow the chain
+ff:,({x+1};{x*2})
+fd:,({x+y};{x*y})
+ff[0][1]'1 2 3
+(ff)[0][1]'1 2 3
+(fd)[0][0]\1 2 3
+2 (ff)[0][1]\5
+(fd)[0][1]/1 2 3 4
+10 (fd)[0][0]'1 2 3
+1+(ff)[0][1]'1 2 3
+/ three bracket groups before a dyad (it was a parse error)
+x[0][1][0]
+x[0][1][0]+1
+1+x[0][1][0]*2
+y:,,(1 2;3 4)
+y[0][0][1][0]+1
+\\

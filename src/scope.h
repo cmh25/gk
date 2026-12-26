@@ -49,6 +49,7 @@ K scope_home(void);
 K scope_cp(K s);
 K scope_find(char *x);
 int scope_vktp(char *x);
+int scope_onpath(char *n);  /* n is the root, the current directory or a parent of it */
 void gcache_clear(void);
 
 /* Global-variable cache (storage in scope.c). The cache check is exposed

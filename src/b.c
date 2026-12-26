@@ -2511,9 +2511,14 @@ static K deserialize(char **b,u64 *m) {
          report val 2 while applying monadically (juxtaposition mis-dispatch). */
       if(nlen!=2 || s(pw[0]) || T(pw[0])!=0 || !n(pw[0])
          || !bd_adverbs(pw[1]) || n(pw[1])) { _k(r); return KERR_TYPE; }
+      /* The last member receives the arguments and must be callable.  One
+         before it may be any value: fc applies a member that is not a
+         function by indexing it, as v abs 1 does inline ((v abs) 1), so a
+         train with a list in it survives the round trip.  A child is never
+         the raw <256 primitive spelling (see bd_callable). */
       K *pf=px(pw[0]);
       for(u64 i=0;i<n(pw[0]);++i)
-        if(!bd_callable(pf[i])) { _k(r); return KERR_TYPE; }
+        if(i+1==n(pw[0]) ? !bd_callable(pf[i]) : pf[i]<256) { _k(r); return KERR_TYPE; }
       break;
     }
   }

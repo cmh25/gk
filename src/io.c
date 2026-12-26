@@ -215,9 +215,12 @@ static K readall_(FILE *fp, size_t bs, char **pb, size_t *pn) {
       b = xrealloc(b, cap);
       b[n++] = (char)c;
     }
-    g = fread(b + n, 1, cap - n, fp);
+    size_t want = cap - n;
+    g = fread(b + n, 1, want, fp);
     n += g;
-    if(!g) break;                   /* EOF or error */
+    if(g < want) break;             /* a short count is EOF or an error: reading
+                                       on would be a read at EOF, or one from a
+                                       position the error left undefined */
   }
   if(ferror(fp)) { xfree(b); return kerror("io"); }
   if(n == cap) b = xrealloc(b, cap + 1);
@@ -1035,7 +1038,7 @@ static K onecolon2(K a, K x) {
     if(tx!=0) { B=0; N=NN; }
     //if(B+N>(size_t)NN) { e=KERR_LENGTH; goto cleanup; }
     if(N>NN || B>NN-N) { e = KERR_LENGTH; goto cleanup; }
-    VLEN((i64)N);
+    EC(vchk_(N));  /* not VLEN: its return would leave the stream open */
     z0=z=xmalloc(1+N); ze=z0+N;
     if(fseek_size_(fp,B)) { e=kerror("io"); goto cleanup; }
     if(fread(z,1,N,fp)!=N) {
@@ -1128,24 +1131,24 @@ static K onecolon2(K a, K x) {
     if(N>NN || B>NN-N) { e = KERR_LENGTH; goto cleanup; }
     if(fseek_size_(fp,B)) { e=kerror("io"); goto cleanup; }
     if(ck(a)=='c') {
-      VLEN((i64)N);
+      EC(vchk_(N));  /* not VLEN: its return would leave the stream open */
       r=tn(3,N);
     }
     else if(ck(a)=='i') {
       if(N%sizeof(i32)) { e=KERR_LENGTH; goto cleanup; }
-      else { VLEN((i64)(N/sizeof(int))); r=tn(1,N/sizeof(int)); }
+      else { EC(vchk_(N/sizeof(int))); r=tn(1,N/sizeof(int)); }
     }
     else if(ck(a)=='j') {
       if(N%sizeof(i64)) { e=KERR_LENGTH; goto cleanup; }
-      else { VLEN((i64)(N/sizeof(i64))); r=tn(8,N/sizeof(i64)); }
+      else { EC(vchk_(N/sizeof(i64))); r=tn(8,N/sizeof(i64)); }
     }
     else if(ck(a)=='e') {
       if(N%sizeof(float)) { e=KERR_LENGTH; goto cleanup; }
-      else { VLEN((i64)(N/sizeof(float))); r=tn(9,N/sizeof(float)); }
+      else { EC(vchk_(N/sizeof(float))); r=tn(9,N/sizeof(float)); }
     }
     else if(ck(a)=='f') {
       if(N%sizeof(double)) { e=KERR_LENGTH; goto cleanup; }
-      else { VLEN((i64)(N/sizeof(double))); r=tn(2,N/sizeof(double)); }
+      else { EC(vchk_(N/sizeof(double))); r=tn(2,N/sizeof(double)); }
     }
     else { e=KERR_DOMAIN; goto cleanup; }
     if(fread((void*)px(r),1,N,fp)!=N) {
@@ -1179,7 +1182,7 @@ K onecolon(K a, K x) {
 
 static K twocolon1(K x) {
   K r=0,e,p=0;
-  FILE *fp;
+  FILE *fp=0;
   char *b=0;
   size_t n=0,bs=0;
   if(s(x)) return KERR_TYPE;
@@ -1197,6 +1200,7 @@ static K twocolon1(K x) {
   _k(p);
   return r;
 cleanup:
+  if(fp) fclose(fp);
   _k(r);
   return e;
 }
@@ -1380,7 +1384,7 @@ static K fivecolon1(K x) {
 
 static K fivecolon2(K a, K x) {
   K r=0,e,p=0;
-  FILE *fp;
+  FILE *fp=0;
   int t,st,pad;
   char h[4];
   size_t n,c=0;
@@ -1426,9 +1430,9 @@ static K fivecolon2(K a, K x) {
       return KERR_LENGTH;
     }
     gk_ld_arr(&c,&c,1,sizeof(u64)); /* element count is little-endian on disk */
-    VLEN((i64)c);
+    EC(vchk_(c));  /* not VLEN: its return would leave the stream open */
     p=bd_(x);
-    if(E(p)) { fclose(fp); e=p; goto cleanup; }
+    if(E(p)) { e=p; goto cleanup; }
     fseek(fp,0,SEEK_END);
     /* append data; close+check catches disk full (p skips header,type,subtype,pad,count) */
     e=fwclose_(24+(char*)px(p),n(p)-24,fp); fp=0;
@@ -1450,7 +1454,7 @@ static K fivecolon2(K a, K x) {
   }
   else {
     p=bd_(x);
-    if(E(p)) { fclose(fp); e=p; goto cleanup; }
+    if(E(p)) { e=p; goto cleanup; }
     e=fwclose_((char*)px(p),n(p),fp); fp=0;
     if(E(e)) goto cleanup;
     r=null;
@@ -1458,6 +1462,7 @@ static K fivecolon2(K a, K x) {
   _k(p);
   return r;
 cleanup:
+  if(fp) fclose(fp);
   _k(p);
   _k(r);
   return e;
@@ -1472,7 +1477,7 @@ K fivecolon(K a, K x) {
 
 static K sixcolon1(K x) {
   K r=0,e;
-  FILE *fp;
+  FILE *fp=0;
   char *b=0;
   size_t n=0,bs=0;
   if(s(x)||(tx!=-3&&tx!=4)) return KERR_TYPE;
@@ -1486,6 +1491,7 @@ static K sixcolon1(K x) {
   r=tnv(3,n,b);
   return r;
 cleanup:
+  if(fp) fclose(fp);
   _k(r);
   return e;
 }
@@ -1493,7 +1499,7 @@ cleanup:
 static K sixcolon2(K a, K x) {
   K *pak,e;
   char *pxc;
-  FILE *fp;
+  FILE *fp=0;
   if(s(a)||(ta!=-3&&ta!=4&&ta!=0)) return KERR_TYPE;
   if(s(x)||tx!=-3) return KERR_TYPE;
   if((ta==4&&!strlen(sk(a))) || (ta==-3&&!na)) return KERR_LENGTH;
@@ -1509,6 +1515,7 @@ static K sixcolon2(K a, K x) {
   fwrite(pxc,1,nx,fp);
   return fwclose_(0,0,fp);  /* flush+close; catch disk full */
 cleanup:
+  if(fp) fclose(fp);
   return e;
 }
 

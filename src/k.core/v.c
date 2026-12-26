@@ -665,6 +665,51 @@ cleanup:
   if(pm) _k(pm);
   return e;
 }
+/* A path into nul, from level i of the path x (a vector or a list, i<n).
+   It is a path into any other list, one level at a time, with nul i as the
+   item at i: nul . (i;j) is (nul i) . ,j, a vector of indices takes each in
+   turn, and an elided index takes each item, of which nul has none. The
+   level used to be the index itself, which is the same thing only for an
+   integer atom -- so nul . ,`a was `a and nul . `a`b a rank error where
+   nul `a is nul, and nul . ,nul was nul where nul nul is () (t841).
+   Levels that leave the value nul are walked in a loop: a path of symbols
+   can be any length. Only a vector of indices recurses, and that is
+   counted like any other depth. */
+static K nulpath(K x, u64 i) {
+  K r=0,p,q,c,rest=0,pm,*pmu,*prk;
+  static i32 d=0;
+  u64 m;
+  for(;;i++) {
+    p=xi_(x,i,tx);
+    if(i+1==nx) { r=at(null,p); _k(p); return r; }
+    if(p==null||p==inull) return tn(0,0);
+    if(!s(p)&&T(p)<=0&&n(p)) break;
+    q=at(null,p); _k(p);
+    if(E(q)||q==null) { if(E(q)) return q; continue; }
+    c=tj((i64)(i+1)); rest=drop(c,x); _k(c);
+    if(E(rest)) { _k(q); return rest; }
+    r=dot(q,rest); _k(q); _k(rest);
+    return r;
+  }
+  if(++d>maxr || (!(d&7)&&stack_lowcb())) { --d; _k(p); return KERR_STACK; }
+  pm=kmix(p); _k(p);
+  if(E(pm)) { --d; return pm; }
+  pmu=px(pm); m=n(pm); PRK(m);
+  for(u64 j=0;j<m;++j) {
+    q=at(null,pmu[j]);
+    if(q==null) q=nulpath(x,i+1);
+    else if(!E(q)) {
+      if(!rest) { c=tj((i64)(i+1)); rest=drop(c,x); _k(c); }
+      if(E(rest)) { _k(q); q=rest; rest=0; }
+      else { K v=dot(q,rest); _k(q); q=v; }
+    }
+    if(E(q)) { _k(r); r=q; break; }
+    prk[j]=q;
+  }
+  if(rest) _k(rest);
+  _k(pm); --d;
+  return E(r)?r:knorm(r);
+}
 K dot(K a, K x) {
   K r=0,e,q;
   int b=0;
@@ -716,19 +761,7 @@ K dot(K a, K x) {
     case 6: r=at(a,x); break;
     default: r=KERR_RANK;
     } break;
-  case  6: {
-    if(tx>0) { r=at(a,x); break; }
-    if(!nx) { r=k_(x); break; }
-    { K first=xi_(x,0,tx);
-      if(nx==1) r=first;
-      else {
-        K one=t(1,1), rest=drop(one,x);
-        if(E(rest)) { _k(first); r=rest; }
-        else { r=dot(first,rest); _k(rest); _k(first); }
-      }
-    }
-    break;
-  }
+  case  6: r=tx>0?at(a,x):nulpath(x,0); break;
   default: r=KERR_RANK;
   }
   if(b) _k(x);

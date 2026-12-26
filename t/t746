@@ -86,11 +86,11 @@ dK2:.((`a;1);(`b;2))
 @[dK2;`a`b;:;1.5 2.5e]
 @[dK2;`a`b;:;10 20]            / int baseline, unchanged
 
-/ --- nul is the IDENTITY VECTOR, so the old value amend
-/ hands f at index i really is nul@i == i
+/ --- nul reads as the identity vector (nul@i is i), but as the target of an
+/ amend it is the empty dict: an int index is a type error, a symbol key is made
 nul . 2
-.[nul;2;{(x;99)}]              / -> 2 99   x is the old value, which IS 2
-.[nul;`a;{(x;99)}]             / a symbol index misses -> x is nul
+@[{.[nul;2;x]};{(x;99)};:]     / -> (1;"type")   (was 2 99: f applied to the index)
+.[nul;`a;{(x;99)}]             / the key is not there yet -> x is nul
 
 / --- K4: an empty path element no-ops in 3-arg amend, as it does in 4-arg
 .[(1 2;3 4);(!0;0);{x+1}]      / -> unchanged   (was: index error)

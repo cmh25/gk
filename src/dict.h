@@ -28,6 +28,7 @@ K dnew(void);
 void dfree(K d);
 K dget(K d, char *key);
 int dkeyok(char *key); /* 1 if key is a name a dict may hold (see dict.c) */
+int dempty(K d);       /* 1 if d is a dict with no keys */
 K dset(K d, char *key, K val);
 K dvals(K d);
 K dkeys(K d);

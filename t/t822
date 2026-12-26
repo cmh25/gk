@@ -53,7 +53,7 @@ m:(1 2;3 4)
 @[{.[(1 2;3 4);x;:;9]};(0;1.0);:]
 @[{.[(1 2;3 4);x;:;9]};(0;"a");:]
 m
-/ a symbol index stays a tolerated miss (indexed-assign contract, t802)
+/ a symbol index is the same error (it used to be a silent no-op)
 @[{@[1 1 1;x;:;0]};`a;:]
 @[{@[1 1 1;x;-:]};1.0;:]
 a:1 2 3

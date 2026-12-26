@@ -25,11 +25,11 @@ q . ((1 2;3 4);0 1;:;(9;8))
 d:.
 (d . ((1 2;3 4);0 1;:;9 8))~.[(1 2;3 4);0 1;:;9 8]
 
-/ invalid index: amend tolerates as a no-op, value falls back to the RHS
-/ (pre-5.2.2 contract) instead of raising from the post-write selection
+/ invalid index: a type error, and nothing is assigned (a symbol index on a
+/ vector used to be a no-op whose value was the right-hand side)
 a:!3
-r:a[`x]:5
-(r;a)
+@[{. x};"r:a[`x]:5";:]
+a
 
 / the selected-region return survives in value contexts
 a:!5

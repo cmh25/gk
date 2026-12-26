@@ -20,7 +20,17 @@ K fc(K f, K a, K x, char *av) {
     r=fe(k_(pf2[i]),k_(a),k_(x),av);
     EC(r);
     for(i--;i>=0;--i) {
-      p=fe(k_(pf2[i]),0,r,av);
+      /* a member that is not a function is a value standing in the train,
+         (v abs) 1: it takes the result as it does inline, v abs 1 is v@abs 1.
+         A symbol is a handle, read at the call as `v abs 1 reads it (an
+         undefined one is nul). */
+      if(!ISF(pf2[i])) {
+        K m=pf2[i];
+        if(4==T(m)&&!s(m)) { m=scope_get(cs,m); if(E(m)) m=null; }
+        else m=k_(m);
+        p=ISF(m)?fe(m,0,r,av):kq(13,m,r);
+      }
+      else p=fe(k_(pf2[i]),0,r,av);
       EC(p);
       r=p;
     }
@@ -32,6 +42,16 @@ cleanup:
   _k(a); _k(x);
   --d;
   return e;
+}
+
+/* the monad v/ (or v\\) as a value of its own: 0xda(v,"/").  v is borrowed. */
+static K data_adverbed(K v, char c) {
+  char b[2];
+  K w=tn(0,2),*pw=px(w);
+  b[0]=c; b[1]=0;
+  pw[0]=k_(v);
+  pw[1]=tnv(3,1,xmemdup(b,2));
+  return st(0xda,w);
 }
 
 K fe(K f, K a, K x, char *av) {
@@ -138,8 +158,9 @@ K fe(K f, K a, K x, char *av) {
         else if(*avp) r=avdo(k_(wf),0,x,avp);
         else { _k(x); r=KERR_PARSE; }
       }
-      else if(0xd0==s(wf)) {
-        /* adverbed FIXED DYAD held as a value -- h:(1+)'; h 1 2 3, h@1 2 3,
+      else if(0xd0==s(wf)||0xd7==s(wf)) {
+        /* (a held seeded form, g:(10 f/); h:g', is one more keeper)
+           adverbed FIXED DYAD held as a value -- h:(1+)'; h 1 2 3, h@1 2 3,
            and the inline bracket spellings (1+)'[1 2 3], (0&)/[5].  The
            bare spelling (1+)'1 2 3 reaches case 0xd0 below directly, and the
            bracket call on a NAME (h[1 2 3]) goes through fapply_impl, which
@@ -184,6 +205,18 @@ K fe(K f, K a, K x, char *av) {
         if(0x81==s(x)&&2!=n(x)) { _k(x); r=KERR_VALENCE; }
         else r=indexadv(k_(wf),x,'\\'==*avp);
       }
+      else if((!s(wf)||0x80==s(wf))&&('/'==*avp||'\\'==*avp)) {
+        /* v/' and the like: the first adverb makes the monad v/, and the rest
+           run over that -- h:v/; h'x is each of it.  The longer string had no
+           arm, so (h')x was a type error where {h x}'x works. */
+        if(0x81==s(x)&&n(x)==1) { K x2=k_(((K*)px(x))[0]); _k(x); x=x2; }
+        char *rest=avp+1;
+        if(!s(x)&&T(x)>0) while('\''==*rest) ++rest;  /* each of an atom is the plain call */
+        if(*rest) r=avdo(data_adverbed(wf,*avp),0,x,rest);
+        else if(0x81==s(x)&&2!=n(x)) { _k(x); r=KERR_VALENCE; }
+        else r=indexadv(k_(wf),x,'\\'==*avp);
+      }
+      else if(!s(wf)||0x80==s(wf)) { _k(x); r=KERR_RANK; }  /* v'x, as written inline */
       else { _k(x); r=KERR_TYPE; }
       break;
     }
@@ -231,11 +264,23 @@ K fe(K f, K a, K x, char *av) {
       break;
     }
     case 0xc6:
+      /* adverbs handed down with the call run, as they do for a file verb
+         below and for a dyadic call: h:floor\\; h'[x] peels to this */
+      if(av&&*av) {
+        if(0x81==s(x)&&n(x)==1) { K x2=k_(((K*)px(x))[0]); _k(x); x=x2; }
+        r=avdo(k_(f),0,x,av);
+        break;
+      }
       if(0x81==s(x)&&n(x)==1) { K *px=px(x); r=builtin(f,0,k_(px[0])); _k(x); }
       else if(0x81==s(x)) { _k(x); r=KERR_VALENCE; }
       else r=builtin(f,0,x);
       break;
     case 0xc7: /* 0xc8 retired in Pass 4 -- replaced by 0xd9. */
+      if(av&&*av) {
+        if(0x81==s(x)&&n(x)==1) { K x2=k_(((K*)px(x))[0]); _k(x); x=x2; }
+        r=avdo(k_(f),0,x,av);
+        break;
+      }
       if(0x81==s(x)&&n(x)==1) { K *px=px(x); r=builtin(f,0,k_(px[0])); _k(x); }
       else if(0x81==s(x)&&n(x)==2)  { K *px=px(x); r=builtin(f,k_(px[0]),k_(px[1])); _k(x); }
       else if(0x81==s(x)) { _k(x); r=KERR_VALENCE; }
@@ -259,7 +304,37 @@ K fe(K f, K a, K x, char *av) {
       r=avdo(k_(f),0,x,av);
       break;
     case 0xd7:
+      /* adverbs handed down with the call (h:g'; h[x] peels to this) run over
+         the held form as over any monad */
+      if(av&&*av) { r=avdo(k_(f),0,x,av); break; }
       pf=px(f);
+      /* The seed is the LEFT ARGUMENT of the adverbed verb, and what that
+         means is the verb's to say, as it is inline: only a monad reads it as
+         a do count or a while test -- for a dyad a f/x is each-right and
+         a f\x each-left.  This case took every verb for a monad, so a held
+         10{x+y}/ ran {x+y} ten times and gave back a chain of projections
+         where 10{x+y}/2 3 is 12 13, and a held 2 3{x+y}/ was a type error
+         (t843).  A dyad goes to the dyadic apply of the adverbed verb, the
+         same one a f/x and f/[a;x] reach; more parameters than the two an
+         infix has is a valence error, as it is inline. */
+      if(0xda==s(pf[1])) {
+        /* A data value under the adverb has no valence to ask for; its seed
+           is the do count or while test of v/[n;x], which the same dyadic
+           apply runs: a held 10 v/ was a type error. */
+        K wf=((K*)px(pf[1]))[0];
+        int wdata=!s(wf)||0x80==s(wf);
+        i32 vn=1;
+        if(!wdata) { K vv=val(wf); if(E(vv)) _k(vv); else vn=ik(vv); }
+        if(vn>=2 || wdata) {
+          if(0x81==s(x)) {
+            if(nx!=1) { _k(x); r=KERR_VALENCE; break; }
+            K x2=k_(((K*)px(x))[0]); _k(x); x=x2;
+          }
+          if(vn>2) { _k(x); r=KERR_VALENCE; break; }
+          r=fe(k_(pf[1]),k_(pf[0]),x,"");
+          break;
+        }
+      }
       f0=k_(pf[0]);
       f1=k_(pf[1]);
       /* Pass 2b-step-4: peel 0xda(c3/c4, av) inner. Replace f1 with
@@ -366,25 +441,37 @@ K fe(K f, K a, K x, char *av) {
              monadic apply.  do-n-times (atom int seed) or do-while
              (monadic-function seed), with sin as the inner monad. */
           if(!strcmp(avp,"/") || !strcmp(avp,"\\")) {
+            /* the while test is any monadic callable, as it is inline */
+            int wp=ISF(a) && 1==ik(val(a));
             if(s(a)==0 && (T(a)==1||T(a)==8) && !strcmp(avp,"/")) r=overmonadn(k_(wf),a,x,"");
-            else if(s(a)==0xc3 && !strcmp(avp,"/")) r=overmonadb(k_(wf),a,x,"");
+            else if(wp && !strcmp(avp,"/")) r=overmonadb(k_(wf),a,x,"");
             else if(s(a)==0 && (T(a)==1||T(a)==8) && !strcmp(avp,"\\")) r=scanmonadn(k_(wf),a,x,"");
-            else if(s(a)==0xc3 && !strcmp(avp,"\\")) r=scanmonadb(k_(wf),a,x,"");
+            else if(wp && !strcmp(avp,"\\")) r=scanmonadb(k_(wf),a,x,"");
             else { _k(a); _k(x); r=KERR_TYPE; }
           }
+          else if(*avp) r=avdo(k_(wf),a,x,avp);  /* abs\\'[2;x]: each of the do */
           else { _k(a); _k(x); r=KERR_PARSE; }
         }
         else if((!s(wf)||0x80==s(wf))&&(!strcmp(avp,"/")||!strcmp(avp,"\\"))) {
           /* adverbed DATA value with a controller: v/[n;x] do, v/[b;x] while */
           r=indexdo(k_(wf),a,x,'\\'==*avp);
         }
+        else if((!s(wf)||0x80==s(wf))&&('/'==*avp||'\\'==*avp)) {
+          /* a v/'x: see the monadic arm */
+          char *rest=avp+1;
+          if(!s(x)&&T(x)>0&&!s(a)&&T(a)>0) while('\''==*rest) ++rest;
+          if(*rest) r=avdo(data_adverbed(wf,*avp),a,x,rest);
+          else r=indexdo(k_(wf),a,x,'\\'==*avp);
+        }
+        else if(!s(wf)||0x80==s(wf)) { _k(a); _k(x); r=KERR_RANK; }
         else if(0xcc==s(wf) || 0xcd==s(wf)) {
           if(*avp) r=avdo(k_(wf),a,x,avp);
           else { _k(a); _k(x); r=KERR_PARSE; }
         }
-        else if(0xc3==s(wf) || 0xc5==s(wf) || 0xd9==s(wf)) {
+        else if(0xc3==s(wf) || 0xc5==s(wf) || 0xd9==s(wf) || 0xd0==s(wf) || 0xd7==s(wf)) {
           /* Pass 2a / 3b-5 / Pass 4: dyadic apply of
-             (lambda/proj/composition/projection, av).
+             (lambda/proj/composition/projection, av).  A fixed dyad (1+)
+             is the projection +[1;] and goes the same way.
              Pack a,x into a 2-elt plist and dispatch through fne
              (fne routes 0xd9 through fapply for projection peel).
              Wrap as 0x81 so fne's `0x81==s(x) && n(x)==2` dyadic
@@ -392,6 +479,13 @@ K fe(K f, K a, K x, char *av) {
              monadic avdo with the whole pair, losing the
              each-pair / each-param semantics for a 2-arg lambda
              or projection (e.g. `f[;2;]'[3 4;5 6]`). */
+          if((0xd0==s(wf)||0xd7==s(wf)) && avp[0] && avp[1]) {
+            /* (10-)\\'[2;x]: more than one adverb over a keeper.  fne has
+               only the single do/while rule for it and then calls the monad
+               with both arguments; the adverb dispatcher pairs them. */
+            r=avdo(k_(wf),a,x,avp);
+            break;
+          }
           K xx=tn(0,2); K *pxx=px(xx);
           pxx[0]=a; pxx[1]=x;
           xx=st(0x81,xx);

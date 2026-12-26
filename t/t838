@@ -1,0 +1,93 @@
+/ amend through a symbol handle is the amend on the value, assigned back to the name: the same for a relative and an absolute handle
+v:1 2 3
+.[`.k.v;();:;9]
+v
+v:1 2 3
+.[`.k.v;();,;4 5]
+v
+@[`.k.v;0;:;1.5]
+v
+.[`.k.v;();{x,7}]
+v
+a:1
+.[`.k.a;();+;2]
+a
+gl:(1;2.5;3)
+.[`.k.gl;1;:;2]
+4:gl
+/ a target that does not exist is made, with the directories on its path
+.[`.k.q.r;();:;9]
+q
+.[`.k.n;`a;:;1]
+n
+.[`.k.new;();{9}]
+new
+.[`.m.t838;();:;3]
+.m.t838
+@[`u;();{x}]
+4:u
+/ a value that something else holds is not changed through the handle
+v:1 2 3
+w:v
+.[`.k.v;0;:;9]
+(v;w)
+w:v
+@[`.k.v;1;:;8]
+(v;w)
+f:{.[`.k.v;2;:;7];x}
+f v
+v
+l:(1 2;3 4)
+m:l
+.[`.k.l;0 1;:;9]
+(l;m)
+d:.((`a;1);(`b;2))
+g:{.[`.k.d;`a;:;9];x}
+g d
+d
+h:{@[`.k.d;`b;:;8];x}
+h d
+d
+/ the current directory and the root cannot be replaced: they are amended where they stand
+@[`.k;`ka;:;5]
+ka
+.[`.k;`kb;:;6]
+kb
+.[`;`k`kc;:;7]
+kc
+@[{.[`.k;();:;x]};9;:]
+4:.k
+/ an assignment that cannot be made is an error, and nothing is stored
+@[{.[`"1d";();:;x]};5;:]
+@[{.[`".k.1d";();:;x]};5;:]
+@[{.[`"a b";`a;:;x]};5;:]
+@[{.[`.q.r;();:;x]};5;:]
+@[{.[`"d.";();:;x]};5;:]
+@[{.[`d.a.x;();:;x]};5;:]
+@[{.[`.k.d.a.x;();:;x]};5;:]
+d
+/ a trap is the result of the call: the function is not assigned
+t:{x+1}
+@[`t;3;:]
+t
+@[`.k.t;3;:]
+.[`.k.t;,3;:]
+@[`t;`a;:]
+t
+/ in another directory: a name beside the current directory is an ordinary name
+\d .k.foo
+.k.f:5
+.k.f
+.[`.k.fo;();:;6]
+.k.fo
+.[`.k.foo;`c;:;1]
+c
+.[`.k;`top;:;2]
+.k.top
+.[`.k.foo.e;();,;1 2]
+e
+@[{.[`.k.foo;();:;x]};9;:]
+@[{.[`.k;();:;x]};9;:]
+\d .k
+!.k.foo
+\\

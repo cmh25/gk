@@ -368,7 +368,11 @@ static int gname(pgs *pgs) {
   while(1) {
     if(!*p) break;
     if(!s) { if(isalpha((unsigned char)*p)) { ++p; s=1; } else break; }
-    else { if(isalnum((unsigned char)*p)) ++p; else if(*p=='.') { ++p; s=0; } else break; }
+    /* a dot joins the name only when a letter follows (a.b is a path).  any
+       other dot is left for lex(): the verb, or the point of a number.  with
+       the dot taken unconditionally, `a.` was a name that scope lookup quietly
+       resolved to `a`, so f.'t ran as f't instead of f .'t (t834). */
+    else { if(isalnum((unsigned char)*p)) ++p; else if(*p=='.' && isalpha((unsigned char)p[1])) { ++p; s=0; } else break; }
   }
   if(*p) { c=*p; *p=0; q0=sp(q); *p=c; }
   /* Issue #2 Pass 6: name no longer slurps trailing adverbs --
@@ -395,6 +399,12 @@ static int gname(pgs *pgs) {
 }
 
 static char *ss;
+/* a bare symbol is a backtick and the spelling of a name: segments joined by
+   single dots, with an optional leading dot (`a `a.b `.k.a).  as in gname, a
+   dot joins only when a letter follows it.  any other dot ends the symbol and
+   is left for lex(), so `f.'t is `f .'t and `a. is the projection `a . (t834).
+   every other text is spelled quoted: `"a." `"a.1" `".".  the printer's vname
+   (k.c) is the other side of this rule (t829). */
 static int gsym_(void) {
   char *q,c,s=0;
   if(*p!='`') return 0;
@@ -404,8 +414,7 @@ static int gsym_(void) {
     case 0:
       if(!*p) return 0;
       if(*p=='"') { ++q; s=2; }
-      else if(*p=='.') s=4;
-      else if(isalpha((unsigned char)*p)) s=3;
+      else if(isalpha((unsigned char)*p)||(*p=='.'&&isalpha((unsigned char)p[1]))) s=3;
       else s=1;
       break;
     case 1:
@@ -426,13 +435,8 @@ static int gsym_(void) {
       break;
     case 3:
       if(!*p) return 0;
-      if(*p=='.') s=4;
+      if(*p=='.') { if(!isalpha((unsigned char)p[1])) s=1; }
       else if(!isalnum((unsigned char)*p)) s=1;
-      break;
-    case 4:
-      if(!*p) return 0;
-      if(isalnum((unsigned char)*p)) s=3;
-      else s=1;
       break;
     }
     ++p;

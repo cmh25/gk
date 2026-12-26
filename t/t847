@@ -1,0 +1,106 @@
+/ a verb with no dyadic form (a builtin monad, a predefined monad) takes no left operand
+q:{{x*2}}
+nm:q[1]
+v:10 20 30
+w:{-10 20 -30}
+g:(1+)
+/ with nothing after it the phrase is a train, and the operand a member of it:
+/ the train called on x gives what the same text gives with x written after it
+{x*2} abs floor -1.2
+({x*2} abs floor) -1.2
+(nm abs floor) -1.2
+(q[1] abs floor) -1.2
+((q 1) abs floor) -1.2
+({x*2} abs - floor) -1.2
+({x*2} abs floor sqrt) 16.0
+(- {x*2} abs floor) -1.2
+/ one verb is a train as well
+{x*2} abs -1.2
+({x*2} abs) -1.2
+f:{-x} abs
+f -3
+(q[1] abs) -1.2
+/ it displays as typed and reads back
+{x*2} abs floor
+nm abs floor
+q[1] abs floor
+{x*2} abs
+q[1] abs
+c:{x*2} abs floor
+5:c
+(. 5:c) -1.2
+c~. 5:c
+/ a function held in a name, a projection, a composition, a derived verb
+(g abs floor) -3.5
+(g abs) -3.5
+g abs floor
+((1+) abs) -3
+(+[1;] abs) -3
+h:+[1;]
+(h abs floor) -3.5
+kk:(abs floor)
+(kk sqrt) 16.0
+((abs floor) sqrt) 16.0
+s:(+/)
+(s abs) -3 4
+p:{x+y}[1]
+(p abs) -3
+/ a list indexes, as it does inline
+v abs 1
+(v abs) 1
+(v abs) -1
+(v abs)'1 2
+(v abs)[1]
+("abc" abs) 1
+v abs
+(-1 2) abs
+@[.;"(1 abs) 3";:]
+/ a symbol is a handle, read at the call
+(`v abs) 1
+(`nm abs) -3
+{c:`v abs;v::40 50 60;r:c 1;v::10 20 30;r}[]
+(`undefined abs) 1
+/ the member is evaluated where the train is built, each time
+{a:5;t:{x+a} abs;t -3}[]
+f2:{(x abs) 1}
+(f2 10 20 30;f2 40 50 60)
+@[.;"(zz abs) 1";:]
+/ a verb that can take a left argument still binds it
+@[.;"({x*2}+-) 3";:]
+@[.;"(nm+-) 3";:]
+(v+abs) -1.2
+(v - abs floor) -1.2
+/ an application in front, an argument after: the application is not dropped
+q[1] abs -3
+1+q[1] abs -3
+x:q[1] abs -3
+x
+p abs -3
+{x+y}[1] abs -3
+q[1] abs floor -1.2
+@[.;"zz[1] abs -3";:]
+@[.;"v[1] abs -3";:]
+@[.;"w[] abs -3";:]
+/ an application in front, nothing after
+w[] abs
+(w[] abs) 1
+/ predefined monads
+{x*2} gtime 0
+q[1] gtime 0
+({x*2} gtime) 0
+({x*2} gtime abs) 0
+@[.;"1 gtime 0";:]
+/ through bd and db
+c~db bd c
+t2:v abs
+(db bd t2) 1
+t2~db bd t2
+/ a dictionary member is delimited
+d:.((`a;1);(`b;2))
+t3:d abs
+t3~. 5:t3
+/ with an adverb the left operand is the argument or the controller, as before
+{x*2} abs'-1 2
+q[1] abs'1 -2
+2 abs\-3
+\\

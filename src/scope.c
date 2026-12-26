@@ -183,6 +183,18 @@ void scope_free_all(void) {
   i(LOCALSMAX,n(locals[i])=0;_k(locals[i]))
 }
 
+/* The root and the directories on the way to the current one cannot be
+   replaced, only amended where they stand: n is the root (""), the current
+   directory, or one of its parents.  A prefix of the TEXT is not enough: while
+   in .k.foo, .k.f and .k.fo are ordinary names (the old strstr test refused to
+   assign them). */
+int scope_onpath(char *n) {
+  char *skd=sk(D);
+  size_t l=strlen(n);
+  if(!l) return 1;
+  return !strncmp(skd,n,l) && (!skd[l] || skd[l]=='.');
+}
+
 int scope_vktp(char *x) {
   int v=1,s=0;
   while(*x) {
@@ -229,7 +241,9 @@ static K ktree_get(char *n) {
   { u64 h=xfnv1a(n,len)&(KPCN-1);
     if(kpc[h].len==len && !memcmp(kpc[h].str,n,len)) { c=kpc[h].c; nc=kpc[h].nc; }
     else {
-      if(!scope_vktp(n)) return KERR_DOMAIN;
+      /* a text that is not a path names nothing: unresolved, as in scope_get_
+         (a read; scope_set_ makes assigning to it the domain error) */
+      if(!scope_vktp(n)) return KERR_VALUE;
       if(len>255) return KERR_LENGTH;
       memcpy(s,n,len+1);
       nc=0;
@@ -298,7 +312,16 @@ static K scope_get_(K s, char *n) {
     _k(ps[1]); ps[1]=q;
   }
   if(strchr(n,'.')) {
-    memcpy(nn,n,1+strlen(n));
+    /* the lexer only makes valid paths, but a symbol handle can carry any
+       text.  strtok skips empty segments, so `"a." and `"a..b" would read a
+       and a.b: an empty segment names nothing, found while copying (n[0] is
+       not '.' here).  Like any other text that is not the path of a value
+       (`"1d", `"a b"), it is unresolved, so the handle reads as nul; only
+       assigning to such a path is the domain error (scope_set_). */
+    { char *a=n,*b=nn,c=0;
+      for(;*a;a++) { if(*a=='.'&&c=='.') return KERR_VALUE; c=*b++=*a; }
+      if(c=='.') return KERR_VALUE;
+      *b=0; }
     p=strtok_r(nn,".",&rp);
     if(p) {
       r=scope_get_(s,sp(p));
@@ -366,12 +389,25 @@ static K scope_set_local(K s, int n, K v) {
 /* n is an INTERNED name on both call paths (scope_set passes sk(n), the
    dotted writeback passes sp(u)), so the simple-name path below uses it
    directly; only the strtok pieces of a dotted name go through sp(). */
+/* A namespace scope keeps a reference to its directory (slot 1), refreshed
+   from the tree every time the scope is used.  That reference is the scope
+   looking at the tree, not a second holder of the value, so the copy-on-write
+   tests in scope_set_ leave it out.  Counting it made an absolute assignment
+   through the scope's own directory (.k.a:1 while in .k) copy the directory and
+   everything under it to store one value, and left the scope looking at the
+   old copy until its next refresh (t840). */
+static u32 scope_caches(K d) {
+  u32 c=0; int i;
+  for(i=0;i<SM&&scopea[i];i++) if(((K*)px(scopea[i]))[1]==d) c++;
+  return c;
+}
+
 static K scope_set_(K s, char *n, K v) {
-  K d,e=0,m,*psu,w;
+  K d,e=0,m,*psu,w,snap=0;
   char *rp,nn[256],*t,*ss,*u;
   K es=s,*pes;
   ko *kd;
-  int copy=0, gcopy=0;
+  int gcopy=0;
   if(strlen(n)>255) { _k(v); return KERR_LENGTH; }
 
   /* clear global cache on any global set */
@@ -402,8 +438,7 @@ static K scope_set_(K s, char *n, K v) {
   if(strchr(n,'.')) {
     if(n[0]=='.') {
       // cannot change current directory path
-      char *skd=sk(D);
-      if(skd==strstr(skd,n)) { _k(v); return KERR_DOMAIN; }
+      if(scope_onpath(n)) { _k(v); return KERR_DOMAIN; }
       // .m is a reserved top-level namespace (ipc); .m.x can still be set
       if(n[1]=='m' && n[2]==0) {
         _k(v); return KERR_RESERVED;
@@ -419,12 +454,16 @@ static K scope_set_(K s, char *n, K v) {
     if(!d) d=dnew();
     else if(0x80!=s(d)) { _k(d); _k(v); return KERR_VALUE; }
     kd=(ko*)(b(48)&d);
-    if(kd->r>1) { --kd->r; d=kcp(d); if(E(d)) { _k(v); return d; } } /* copy on write */
+    if(kd->r>1 && kd->r>1+scope_caches(d)) { --kd->r; d=kcp(d); if(E(d)) { _k(v); return d; } } /* copy on write */
     e=m=k_(d);
     K par=0; char *pkey=0;  /* parent node of e and the key linking it, for COW relink */
     while((ss=strtok_r(0,".",&rp))) {
       t=ss; e=d; _k(d);
-      if(v==e) copy=1;  /* v in traversal path - need to copy */
+      /* v is a directory on the path it is being assigned under (d.e.up:d.e).
+         What is stored is its value now, before anything below is linked into
+         it: copying it at the end stored the path's own placeholder too, so
+         d.e.up came back holding an empty up (t840, t253) */
+      if(v==e && !snap) { snap=kcp(v); if(E(snap)) { _k(m); _k(v); return snap; } }
       d=dget(e,sp(ss));
       if(d) { if(0x80!=s(d)) break; }
       else d=dnew();
@@ -441,8 +480,8 @@ static K scope_set_(K s, char *n, K v) {
          --kd->r assumes a transfer that never happens) and double-freed, and
          the copy is orphaned. The top node (par==0) is owned via m and written
          back by scope_set_ below, so it just needs the bare drop. */
-      if(kd->r>1 && v!=e) {
-        K cp=kcp(e); if(E(cp)) { _k(d); _k(m); _k(v); return cp; }
+      if(kd->r>1 && v!=e && kd->r>1+scope_caches(e)) {
+        K cp=kcp(e); if(E(cp)) { _k(d); _k(m); _k(v); if(snap) _k(snap); return cp; }
         if(par) { (void)dset(par,pkey,cp); _k(cp); } else --kd->r;
         e=cp;
       }
@@ -451,8 +490,9 @@ static K scope_set_(K s, char *n, K v) {
     }
     _k(d);
     if(!strtok_r(0,".",&rp)) {
-      if(gcopy&&!copy) { K cur=dget(e,sp(t)); if(cur) { if(cur==v) gcopy=0; _k(cur); } }   /* the leaf's own value coming back: see the simple-name branch */
-      if(copy||gcopy) { w=kcp(v); if(E(w)) { _k(m); _k(v); return w; } (void)dset(e,sp(t),w); _k(v); }
+      if(gcopy&&!snap) { K cur=dget(e,sp(t)); if(cur) { if(cur==v) gcopy=0; _k(cur); } }   /* the leaf's own value coming back: see the simple-name branch */
+      if(snap) { w=snap; (void)dset(e,sp(t),w); _k(v); }
+      else if(gcopy) { w=kcp(v); if(E(w)) { _k(m); _k(v); return w; } (void)dset(e,sp(t),w); _k(v); }
       else { (void)dset(e,sp(t),v); w=v; }
       K m2=scope_set_(es,sp(u),m);  /* consumes m */
       if(E(m2)) { _k(w); return m2; }
@@ -465,7 +505,7 @@ static K scope_set_(K s, char *n, K v) {
       if(nwatch && n[0]=='.') watch_fire_fq(n);
       return w;
     }
-    else  { _k(m); _k(v); return KERR_VALUE; }
+    else  { _k(m); _k(v); if(snap) _k(snap); return KERR_VALUE; }
   }
   else {
     // this can happen like this:
@@ -481,8 +521,13 @@ static K scope_set_(K s, char *n, K v) {
        by-name dict amend O(n) -- the whole map, per key (dset has the same
        exemption for its root-node rule). */
     if(gcopy) { K cur=dget(psu[1],n); if(cur) { if(cur==v) gcopy=0; _k(cur); } }
-    if(gcopy) { w=kcp(v); if(E(w)) { _k(v); return w; } (void)dset(psu[1],n,w); _k(v); }
-    else { (void)dset(psu[1],n,v); w=v; }
+    /* dset can refuse: the lexer only makes names, but an amend through a
+       symbol handle can ask for any text (.[`"1d";();:;5]), and a full dict
+       is wsfull.  The assignment then fails; it used to report success and
+       store nothing. */
+    if(gcopy) { w=kcp(v); if(E(w)) { _k(v); return w; } m=dset(psu[1],n,w); _k(v); }
+    else { m=dset(psu[1],n,v); w=v; }
+    if(E(m)) { _k(w); return m; }
     /* Fire for a write into ANY namespace scope (slot 2 non-null), not just the
        current one.  A `::` inside a fn defined under `\d foo` writes foo's
        globals even when called from elsewhere (scope_home), so gating on

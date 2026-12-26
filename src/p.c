@@ -453,16 +453,19 @@ static K rl(K x, K t) {
 
 static K assign(K d, K i, K y, int disc) {
   K r=0,p=0,t=0,v=d,rs=0;
-  int rredir=0,deep=0;
+  int rredir=0,deep=0,undef=0;
   if(!d||!i||!y) { _k(d); d=KERR_TYPE; goto cleanup; }
   if(0x40!=s(d)) { _k(d); d=KERR_TYPE; goto cleanup; }
   d=vlookuprs(d,&rs);
-  if(d==KERR_VALUE) { /* d[`a]:1 - d not found, create in global */
-    if(T(i)==4 || T(i)==-4) { rs=scope_home(); d=dnew(); }
-    else goto cleanup; /* value */
+  if(d==KERR_VALUE) {
+    /* d not found.  An undefined name is nul, and nul amends as the empty
+       dict (k.c, note above hget), whatever the index: d[`a]:1 and d[`a`b]:1 2
+       made the dict here, d[`a;`b]:1 was a value error. */
+    rs=scope_home(); d=dnew(); undef=1;
   }
   else if(rs) { K rsf=rs; rs=asnrs(rsf); rredir=(rs!=rsf); }  /* d[`a]:1 resolved in a parent/namespace scope */
   if(E(d)) goto cleanup;
+  if(6==T(d)) { d=dnew(); undef=1; }  /* a name that holds nul is the same target as one that does not exist (it was a type error) */
   if(s(d)!=0x80 && T(d)>0) { _k(d); d=KERR_TYPE; goto cleanup; }
   if(0x40==s(i)) { i=vlookup(i); if(E(i)) { _k(d); d=i; goto cleanup; } }
   if(0x40==s(y)) { y=vlookup(y); if(E(y)) { _k(d); d=y; goto cleanup; } }
@@ -500,6 +503,7 @@ static K assign(K d, K i, K y, int disc) {
       t=y; y=0;
     }
   }
+  if(undef && dempty(r)) { _k(r); r=null; }  /* nothing was put in: the name is nul, not an empty dict */
   if(v) p=scope_set(rs,v,r);
   if(E(p)) { _k(t); _k(y); return p; }  /* r already freed by scope_set */
   _k(p);
@@ -540,6 +544,7 @@ static K assign44(K a, K y, int *quiet) {
   return r;
 }
 static K rc5(K x);
+static inline K r42(K x);
 static K r44(K x) {
   K r,t;
   char avb[256],*av=avb;
@@ -655,6 +660,10 @@ static K r44(K x) {
   else if(0x44==s(f)) {
     f=r44(f);
     if(E(f)) { _k(x1); _k(x2); _k(x); return f; }
+  }
+  else if(0x42==s(f)) {  /* a parenthesised head: (m)[1][0] */
+    f=r42(f);
+    if(E(f)||EXIT) { _k(x1); _k(x2); _k(x); return f; }
   }
 
   /* An undefined symbol handle resolves to nul, exactly as `undef 1 does via
@@ -797,6 +806,12 @@ static K rc5(K x) {
     K t;
     if(0xd0==s(pf[i])) t=rd0(k_(pf[i]));
     else if(0x44==s(pf[i])) t=r44(k_(pf[i]));
+    else if(0x42==s(pf[i])) {
+      /* a value member, {x*2} abs floor: its value now, in this scope, held
+         as a copy like the left operand of a 1+ (rd0) */
+      t=rl(k_(pf[i]),0);
+      if(!E(t) && !EXIT) { K c=kcp(t); _k(t); t=c; }
+    }
     else if(0xca==s(pf[i])||0xc9==s(pf[i])||0xcb==s(pf[i])) t=rpd(pf[i]);
     else continue;
     if(E(t)||EXIT) { if(nl) _k(nl); _k(x); return t; }
@@ -849,9 +864,11 @@ static inline K reduce(K x) {
   }
 }
 
+/* (a dict is indexed like a list: d/x and n d/x were rank errors here and in
+   indexdo where the scan, which has no such test, worked -- d\x) */
 static K indexconvergeover(K a, K x) {
   K r=0,e,p=0,q=0;
-  if(s(a)||ta>0) { _k(a); _k(x); return KERR_RANK; }
+  if(0x80!=s(a)&&(s(a)||ta>0)) { _k(a); _k(x); return KERR_RANK; }
   q=k_(x);                    /* first */
   p=kq(13,k_(a),k_(x)); EC(p); /* previous */
   if(kcmpr(p,q)) {
@@ -925,7 +942,7 @@ static int indexgo(K c, K r, i64 *i, K *e) {
 K indexdo(K a, K c, K x, int scan) {
   K r=0,e=0,p=0,sr=0,*psr;
   i64 i=0,j=0,m=32;
-  if(s(a)||ta>0) { e=KERR_RANK; goto cleanup; }
+  if(0x80!=s(a)&&(s(a)||ta>0)) { e=KERR_RANK; goto cleanup; }
   if(!indexctl(c)) { e=KERR_TYPE; goto cleanup; }
   if(intatom(c)) {
     i=T(c)==8?jk(c):ik(c);
@@ -971,6 +988,26 @@ K indexadv(K a, K x, int scan) {
 }
 
 static K A0[EVALDEPTH][256];
+
+static int pending_postfix(K x);
+/* n f\'x, b f/'x: a do count or a while test for a MONAD whose over or scan
+   is followed by more adverbs.  The each pairs it with x and the over/scan
+   reads it, as 2 f\'x is 2 f\x for each x.  Only an adverb string that ENDS
+   in / or \ used to take a left argument at all, so the count was left behind
+   (to index the result: a type error), a test was applied to the result
+   ({x<5}f\'3 4 gave (1 0;1 0)), and the converge ran unbounded (2{x+1}\'0 1
+   never returned).  Only what is certainly a controller is taken, an integer
+   atom or a monadic function; any other left value stays put as before.
+   Resolves the parked value in place; *err is set when that fails, the error
+   being left in the slot. */
+static int ctl_through_adverbs_(K *slot, int monad, const char *av, int assignment_target, int *err) {
+  size_t n=av?strlen(av):0;
+  *err=0;
+  if(!monad || assignment_target || n<2 || '/'==av[n-1] || '\\'==av[n-1] || !strpbrk(av,"/\\")) return 0;
+  if(pending_postfix(*slot)) return 0;
+  if(s(*slot)) { K t=reduce(*slot); *slot=t; if(E(t)||EXIT) { *err=1; return 0; } }
+  return indexctl(*slot);
+}
 
 /* A postfix node parked below the current application belongs to a pending
    outer head (`f'g'x`), not to the current verb as a dyadic left seed.  The
@@ -1024,6 +1061,15 @@ static K fusion_payload_(K x) {
 static int av_ends_overscan_(const char *av) {
   size_t n=av?strlen(av):0;
   return n && ('/'==av[n-1] || '\\'==av[n-1]);
+}
+/* A held monad made with over or scan (h:f\, h:v/) still takes a do count or
+   a while test on its left, so an each after it has a left argument to pair:
+   2 h'x is 2 h x for each x, as 2 f\'x is. */
+static int held_takes_ctl_(K a, int va) {
+  K *pw;
+  if(1!=va || 0xda!=s(a)) return 0;
+  pw=px(a);
+  return -3==T(pw[1]) && n(pw[1]) && av_ends_overscan_((char*)px(pw[1]));
 }
 
 /* File-verb postfix-adverb application (0xcc monad `5:x`, 0xcd dyad
@@ -2157,7 +2203,14 @@ apply_n_fallback: {
 
       if(!a||!b) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
       if(0x42==s(b)) { b=r42(b); if(E(b)||EXIT) { _k(a); *pA++=b; break; } }
-      if(0x42==s(a)) { a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
+      /* Operands are evaluated right to left.  A parenthesised left operand
+         used to be reduced here, ahead of a right operand that was still an
+         unreduced name or f[..] token, so (p 1)*p[2] ran p 1 first while
+         (p 1)*p[x] ran it second.  For an ordinary dyad it now waits until
+         the right operand is fully reduced below.  Assignment keeps the old
+         order: its left side is a target, not a value. */
+      int alate=c!=64&&0x42==s(a);
+      if(0x42==s(a)&&!alate) { a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
       if(0x41==s(b)) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
       if(c==64) {
         if(0x40==s(a)) { /* a:1 - always local */
@@ -2192,15 +2245,23 @@ apply_n_fallback: {
         if(0x43==s(a)||0x43==s(b)) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
         if(0x41==s(a)||0x41==s(b)) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
         if(s(b)) { b=reduce(b); if(E(b)||EXIT) { _k(a); *pA++=b; break; } }
+        if(alate) { /* the parenthesised left operand, after the right one */
+          a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; }
+          if(0x43==s(a)||0x41==s(a)) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
+        }
         if(s(a)) { a=reduce(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
         w=c%32;
         /* A function value on the left is still a noun for ordinary dyads:
            `(2+),3` joins the function and 3.  Only . and @ explicitly apply
            that value (`(2+)@3`), matching names and other function subtypes.  The
            old subtype-only shortcut fired for every dyad and silently turned
-           comma/plus/etc. into function application. */
-        if((w==11||w==13) && 0xd0==s(a) && 0xd0!=s(b)) *pA++=fep(a,0,b,0);
-        else if((w==11||w==13) && 0xd7==s(a)) *pA++=fep(a,0,b,0);
+           comma/plus/etc. into function application.
+           @ hands b over as the one argument.  . is left to dot below, where b
+           is the argument LIST as it is for any other function: this shortcut
+           used to take . as well, so (1,) . () was 1,() and (1,) . 2 3 was
+           1 2 3 where (1,)[] is (1;) and .[1,;2 3] a valence error (t842). */
+        if(w==13 && 0xd0==s(a) && 0xd0!=s(b)) *pA++=fep(a,0,b,0);
+        else if(w==13 && 0xd7==s(a)) *pA++=fep(a,0,b,0);
         else {
           if((w==11||w==13)&&0x04==T(a)&&!s(a)) { /* `a . 0; `a @ 0 */
             a=vlookup(a);
@@ -2301,7 +2362,13 @@ apply_n_fallback: {
       a=*--pA;
       if(!a||!b) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
       if(0x42==s(b)) { b=r42(b); if(E(b)||EXIT) { _k(a); *pA++=b; break; } }
-      if(0x42==s(a)) { a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
+      /* Right to left, as in case 2: a parenthesised left item waits for a
+         right item that is still unreduced, (p 1 2 3) p[0].  Only when the
+         right item goes straight to the plain reduce(b) below -- an adverb,
+         an argument list or a modified verb on the right is one of the
+         special shapes in between, which want the left item reduced now. */
+      int jlate=0x42==s(a)&&s(b)&&0xda!=s(b)&&0x85!=s(b)&&0x41!=s(b)&&0x81!=s(b);
+      if(0x42==s(a)&&!jlate) { a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
 
       /* `outer g'[args]`: some right-leaning parse shapes emit the JUXT
          between outer and the already-wrapped g' BEFORE the bracket token.
@@ -2327,11 +2394,15 @@ apply_n_fallback: {
          lands as `b` immediately after its target value. Reduce a if
          needed (0x44/0xd0/name), then wrap into 0xda(a, av) -- or
          extend an existing 0xda's av string -- so subsequent
-         juxtaposition steps see a proper adverbed K.  Skip 0xc5
-         verb-composition; it has its own internal av slot which the
-         case-0xc5 switch branch below extends directly. */
+         juxtaposition steps see a proper adverbed K.  A composition is
+         wrapped like any other value, written out or through a name:
+         (floor sqrt)/ and c/ are the same 0xda(c,"/").  The written-out one
+         used to put the adverb in the composition's own slot instead, which
+         nothing reads when the value is applied: h:(floor sqrt)/ gave h 16.0
+         as 4.0, one application, where (floor sqrt)/16.0 converges to 1.0
+         (t845). */
       if(0x85==s(b) && a && 0x85!=s(a) && 0x41!=s(a) && 0x81!=s(a)
-         && 0x43!=s(a) && 0x45!=s(a) && 0xc5!=s(a)) {
+         && 0x43!=s(a) && 0x45!=s(a)) {
         char *bav=(T(b)==-3)?(char*)px(b):"";
         if(0x40==s(a)) {
           /* resolve name -- post-pass-6 names never carry adverbs */
@@ -2382,6 +2453,7 @@ apply_n_fallback: {
       }
 
       if(s(b)) { b=reduce(b); if(E(b)||EXIT) { _k(a); *pA++=b; break; } }
+      if(jlate) { a=r42(a); if(E(a)||EXIT) { _k(b); *pA++=a; break; } }
       /* Issue #2 Pass 6: names never carry adverbs.  Just resolve. */
       if(0x40==s(a)) {
         a=vlookup(a);
@@ -2484,9 +2556,14 @@ c3_apply:
                is not a seed -- it's a pending head's adverb (f'g'x):
                decline, apply monadically, and let the remaining JUXTs
                attach the head, so f'g'x == f'(g'x). */
+            int cerr=0,ctl=0;
+            if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff)
+              ctl=ctl_through_adverbs_(&pA[-1],1==ik(val(a)),cav,
+                    i+1<nx && all_assign_targets_(px,nx,i+1,A,pA),&cerr);
+            if(cerr) { ++i; _k(a); _k(b); _k(b1); _k(b2); break; }
             if(strlen(cav) && pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff
                && left_arg_available_(&pA[-1],
-                    ik(val(a))==2 || (ik(val(a))==1 && av_ends_overscan_(cav)),
+                    ctl || ik(val(a))==2 || (ik(val(a))==1 && av_ends_overscan_(cav)),
                     i+1<nx && all_assign_targets_(px,nx,i+1,A,pA))) {
               ++i;
               t=*--pA;
@@ -2810,6 +2887,32 @@ c3_apply:
             }
             if(!strcmp(pav1,"/")) *pA++=loud(vnul(indexadv(a,k_(pb[2]),0)));
             else if(!strcmp(pav1,"\\")) *pA++=loud(vnul(indexadv(a,k_(pb[2]),1)));
+            else if(('/'==*pav1||'\\'==*pav1)&&0x81!=s(pb[2])) {
+              /* v\'x: the first adverb makes the monad v\ and the rest run
+                 over it, as they do when it is held ((v\')x, h:v\; h'x).
+                 Written inline it was a rank error.  A count, a list of
+                 counts or a test parked to the left goes along as the left
+                 argument of those adverbs (2 v\'x is do 2 for each). */
+              char c1[2]; c1[0]=*pav1; c1[1]=0;
+              K w1=tn(0,2),*pw1=px(w1);
+              pw1[0]=a; pw1[1]=tnv(3,1,xmemdup(c1,2));
+              w1=st(0xda,w1);
+              t=0;
+              if(pA>A&&i<nx-1&&0xc0==s(px[i+1])&&ik(px[i+1])==0xff
+                 &&left_arg_available_(&pA[-1],1,i+1<nx&&all_assign_targets_(px,nx,i+1,A,pA))) {
+                if(s(pA[-1])) {
+                  t=reduce(pA[-1]);
+                  pA[-1]=t;
+                  if(E(t)||EXIT) { ++i; _k(w1); _k(b); break; }
+                }
+                t=pA[-1];
+                if(indexctl(t)||(!s(t)&&(-1==T(t)||-8==T(t)||0==T(t)))) { ++i; --pA; }
+                else t=0;
+              }
+              *pA++=avdop(w1,t,k_(pb[2]),pav1+1);
+              _k(b);
+              break;
+            }
             else { _k(a); _k(b); *pA++=KERR_RANK; break; }
           }
           _k(b);
@@ -2839,6 +2942,16 @@ c3_apply:
             t=tn(0,2); pt=px(t);
             pt[0]=a; pt[1]=b; /* b is the 0xda(verb,av) wrapper; transfer ownership */
             *pA++=st(0xd0,t);
+          }
+          else if(0xc3==s(b)&&0x04==T(a)&&(!av||!*av)) {
+            /* `f {..}: a symbol handle takes a lambda as its argument the way
+               it takes any other value (`f 3, `f[{..}], `f@{..}), by the same
+               steps as the `a 0 case below.  Only a noun on the left is the
+               type error (t836). */
+            a=r40(a);
+            if(KERR_VALUE==a) a=null;
+            else if(E(a)||EXIT) { _k(b); *pA++=a; break; }
+            *pA++=kq(13,a,b);
           }
           else { _k(a); _k(b); *pA++=KERR_TYPE; break; }
         }
@@ -2899,10 +3012,20 @@ c3_apply:
            g 16.0 converges like the infix spelling.  File verbs (0xcc/0xcd)
            and linked functions (0xdc) use that route as well when a postfix
            wrapper is held as a value. */
-        if(0xc7==s(wf)||0xc6==s(wf)||0xcc==s(wf)||0xcd==s(wf)||0xdc==s(wf)) {
+        /* A composition and a data value under an adverb go the same way:
+           h:c/ and h:v/ were a type error on every application (h x, n h x),
+           having no branch here, where c/x and v/x work (t845).  A data value
+           has no valence; under over/scan it takes a do/while controller. */
+        int wdata=!s(wf)||0x80==s(wf);
+        if(0xc7==s(wf)||0xc6==s(wf)||0xcc==s(wf)||0xcd==s(wf)||0xdc==s(wf)||0xc5==s(wf)||0xd7==s(wf)||wdata) {
+          /* h'x: more adverbs, over the derived verb as a whole.  fe() takes
+             no adverb-and-argument pair, so h:sin'; h'm and h:mul/; h'm were
+             type errors where sin''m and mul/'m work. */
+          if(0x45==s(b)) goto held_adv;
           if(0x40==s(b)) { b=r40(b); if(E(b)||EXIT) { _k(a); *pA++=b; break; } }
           if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff
              && left_arg_available_(&pA[-1],
+                  wdata ? av_ends_overscan_(avp) :
                   0xc7==s(wf) || 0xcc==s(wf) || 0xcd==s(wf)
                   || ik(val(wf))==2
                   || (ik(val(wf))==1 && av_ends_overscan_(avp)),0)) {  /* dyadic juxtaposition */
@@ -3013,9 +3136,13 @@ c3_apply:
           mv=px(pb[1]);
           if(!VST(pb[2])) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
           t=0;
+          int cerr=0,ctl=0;
+          if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff)
+            ctl=ctl_through_adverbs_(&pA[-1],0xc6==s(a),mv,0,&cerr);
+          if(cerr) { ++i; _k(a); _k(b); break; }
           if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff
              && left_arg_available_(&pA[-1],
-                  0xc7==s(a) || (0xc6==s(a) && av_ends_overscan_(mv)),0)) { /* dyadic juxtaposition */
+                  ctl || 0xc7==s(a) || (0xc6==s(a) && av_ends_overscan_(mv)),0)) { /* dyadic juxtaposition */
             ++i;
             t=*--pA;
             if(s(t)) { t=reduce(t); if(E(t)||EXIT) { _k(a); _k(b); *pA++=t; break; } }
@@ -3058,9 +3185,13 @@ c3_apply:
           pb=px(b);
           K av1=pb[1]; char *pav1=av1?px(av1):"";
           t=0;
+          int cerr=0,ctl=0;
+          if(pA>A&&i<nx-1&&0xc0==s(px[i+1])&&ik(px[i+1])==0xff)
+            ctl=ctl_through_adverbs_(&pA[-1],1==ik(val(a)),pav1,0,&cerr);
+          if(cerr) { ++i; _k(a); _k(b); break; }
           if(pA>A&&i<nx-1&&0xc0==s(px[i+1])&&ik(px[i+1])==0xff
              &&left_arg_available_(&pA[-1],
-                  ik(val(a))==2 || (ik(val(a))==1 && av_ends_overscan_(pav1)),0)) {  /* dyadic juxtaposition */
+                  ctl || ik(val(a))==2 || (ik(val(a))==1 && av_ends_overscan_(pav1)),0)) {  /* dyadic juxtaposition */
             ++i;
             t=*--pA;
             if(s(t)) { t=reduce(t); if(E(t)||EXIT) { _k(a); _k(b); *pA++=t; break; } }
@@ -3093,21 +3224,8 @@ c3_apply:
           _k(b);
         }
         else if(!VST(b)) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
-        else if(0x85==s(b)) {
-          K *pa=px(a);
-          K av0=pa[1];
-          char *pav0=px(av0);
-          char *pav1=px(b);
-          u64 n=strlen(pav0)+strlen(pav1);
-          if(n > 255) { _k(a); _k(b); *pA++=KERR_LENGTH; break; }
-          char av2[256];
-          memcpy(av2,pav0,strlen(pav0));
-          memcpy(av2+strlen(pav0),pav1,strlen(pav1)+1);
-          _k(pa[1]);
-          pa[1]=tnv(3,n,xmemdup(av2,1+strlen(av2)));
-          _k(b);
-          *pA++=a;
-        }
+        /* (a bare adverb never gets here: the postfix-adverb step above wraps
+           the composition as 0xda before this switch) */
         else {
           t=0;
           if(pA>A&&i<nx-1&&0xc0==s(px[i+1])&&ik(px[i+1])==0xff&&left_arg_available_(&pA[-1],ik(val(a))==2,0)) {  /* dyadic juxtaposition */
@@ -3119,6 +3237,9 @@ c3_apply:
           *pA++=fep(a,t,b,"");
         }
         break;
+      case 0xd7: /* held seeded form (10 f/): one more monadic callable.  Its
+                    own case applied it and nothing else, so an adverb after it
+                    was a type error: g'x, where {g x}'x works (t845). */
       case 0xd0: /* fixed dyad (1+): the same monadic callable as the
                     projection +[1;], so it takes the 0xd9 path below --
                     fe() and fapply() both accept a 0xd0 head.  Its own case
@@ -3130,10 +3251,21 @@ c3_apply:
                     nest. Adverbed-projection juxtaposition reaches
                     c3_apply via the 0xda wrapper case below.
                     0xd4 retired in Pass 4. */
+held_adv:
+        /* Also reached by `goto held_adv` from case 0xda: adverbs after a held
+           derived verb (h:mul/; h'x) run over it as over any other callable.
+           Nothing below is particular to a projection. */
         if(0x45==s(b)) {
           pb=px(b);
           mv=px(pb[1]);
           if(!VST(pb[2])) { _k(a); _k(b); *pA++=KERR_TYPE; break; }
+          K vak=val(a); i32 va=0;
+          if(E(vak)) _k(vak); else va=ik(vak);
+          int cerr=0,ctl=0;
+          if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff)
+            ctl=ctl_through_adverbs_(&pA[-1],1==va,mv,
+                  i+1<nx && all_assign_targets_(px,nx,i+1,A,pA),&cerr);
+          if(cerr) { ++i; _k(a); _k(b); break; }
           /* Issue #2 Pass 6: dyadic-juxt detection -- `n f/x` and
              `n f\x` where f is a 0xd9 projection.  Routes through
              overmonadn/scanmonadn for primitive do/while; otherwise
@@ -3141,12 +3273,16 @@ c3_apply:
           if(pA>A && i<nx-1 && 0xc0==s(px[i+1]) && ik(px[i+1])==0xff
              && left_arg_available_(&pA[-1],1,
                   i+1<nx && all_assign_targets_(px,nx,i+1,A,pA))
-             && av_ends_overscan_(mv)
-             && ik(val(a))==1) {
+             && ((av_ends_overscan_(mv) && va==1) || va==2 || held_takes_ctl_(a,va) || ctl)) {
             ++i;
             t=*--pA;
             if(s(t)) { t=reduce(t); if(E(t)||EXIT) { _k(a); _k(b); *pA++=t; break; } }
             if(!VST(t)) { _k(a); _k(b); _k(t); *pA++=KERR_TYPE; break; }
+            /* a projection with two slots left is a dyad: a p/x is each-right,
+               a p'x each, as p/[a;x] and p'[a;x] are.  The left argument was
+               only ever taken for a monad's do/while, so 10 p/2 3 left the 10
+               behind and failed with type (t845). */
+            if(va==2 || !av_ends_overscan_(mv)) { *pA++=avdop(a,t,k_(pb[2]),mv); quiet=0; _k(b); break; }
             if(s(t)==0 && (T(t)==1||T(t)==8) && !strcmp(mv,"/")) { *pA++=overmonadnp(a,t,k_(pb[2]),""); quiet=0; }
             else if(ISF(t) && ik(val(t))==1 && !strcmp(mv,"/")) { *pA++=overmonadbp(a,t,k_(pb[2]),""); quiet=0; }
             else if(s(t)==0 && (T(t)==1||T(t)==8) && !strcmp(mv,"\\")) { *pA++=scanmonadnp(a,t,k_(pb[2]),""); quiet=0; }
@@ -3162,7 +3298,6 @@ c3_apply:
         else *pA++=fep(a,0,b,"");
         break;
       /* 0xd5/0xd6 retired in Pass 4 -- replaced by 0xd9 (handled above). */
-      case 0xd7: *pA++=fep(a,0,b,""); break;
       case 0xdc: /* 2:-linked C function followed by an adverb (each/over/scan).
                     Mirrors the 0xd9 0x45 branch: pull an optional left arg for
                     dyadic juxtaposition (`x add/y`), reduce the right args, and
@@ -3519,6 +3654,11 @@ K list19(pgs *s, pn *a) {
         pv[0]=list19(s,head);
         if(E(pv[0])) { K e=pv[0]; pv[0]=0; _k(w); _k(v); return e; }
       }
+      /* A parenthesised head, (m)[1][0]: the group is a sub-program that
+         r44 reduces to its value before the brackets apply.  It has no noun
+         of its own, so the else below made the chain a parse error where
+         (m)[1] and m[1][0] both work (t846). */
+      else if(head->t==6) pv[0]=listbc(s,head,0x42);
       else pv[0]=k_(head->n);
       pv[1]=st(0x40,w);
       return st(0x44,v);
@@ -3545,6 +3685,7 @@ K list19(pgs *s, pn *a) {
     }
     /* f in `f[a;b]` (4-args). Wrap a lex 0xc1 modified verb. */
     else if(a->a[0]->t==1) pv[0]=dupwrap_mv(a->a[0]->v,0);
+    else if(a->a[0]->t==6) pv[0]=listbc(s,a->a[0],0x42);  /* (m)[1], as above */
     else pv[0]=k_(a->a[0]->n);
     pv[1]=listbc(s,a->a[1],0x41);
     r=st(0x44,v);
@@ -3559,6 +3700,7 @@ K list19(pgs *s, pn *a) {
    can be peeled here because the enclosing t==7 already supplies grouping. */
 static K train_member_bc(pgs *s, pn *a) {
   char *p;
+  if(a && a->t==6 && a->member) return listbc(s,a,0x42);  /* a value: {x*2} abs floor */
   while(a && a->t==6 && a->m==1 && a->a[0]) a=a->a[0];
   if(!a) return KERR_PARSE;
   if(a->t==19) return list19(s,a);
@@ -3804,6 +3946,14 @@ static void bc(pgs *s, pn *a, K values, K index, K line, int *vm) {
     }
     if(a->t==11) continue; /* 1+ */
     if(a->t==7) continue; /* +- */
+    /* Operands are evaluated right to left, but tokens are emitted left
+       operand first and an inlined f[args] (APPLY_N) runs as soon as its
+       token is reached: p[x]*p[y] ran p[x] first.  A bracket application
+       that is the LEFT operand of a dyad or of a juxtaposition is therefore
+       not inlined; it stays the single unreduced 0x44 token that f[1] with
+       literal arguments already is, and the verb reduces it after its right
+       operand. */
+    if(a->t==1 && a->m>1 && a->a[0] && a->a[1] && a->a[0]->t==19) a->a[0]->call_n=-1;
     for(i=0;i<a->m;i++) {
       if(!a->a[i]) continue;
       if(++i0==i0m) { i0m<<=1; s0=xrealloc(s0,sizeof(pn*)*i0m); }
@@ -3972,6 +4122,7 @@ pn* pnnew(pgs *s, int t, K v, K n, int m, int f) {
   r->f=f;
   r->i=-1;
   r->grouped=0;
+  r->member=0;
   r->lv=0;
   r->call_n=-2;
   r->a=m?xcalloc(m,sizeof(pn*)):0;
@@ -4142,14 +4293,16 @@ static int has_adverb_in_chain(pn *b) {
   }
   return is_adverb_pn(b);
 }
-/* Is this pn a bare over/scan adverb -- `/` or `\`, the two that carry the
-   do/while controller?  Each (`'`) and any multi-char adverb do not. */
+/* Is this pn an adverb string that holds an over or scan -- `/` or `\`, the
+   two that carry the do/while controller?  A bare each does not.  (This asked
+   for the over/scan alone, so a builtin monad lost its controller as soon as
+   another adverb followed: 2 abs\'x, where 2 abs\x worked.) */
 static int is_overscan_pn(pn *n) {
   char *av;
   if(!is_adverb_pn(n)) return 0;
-  if(T(n->v)!=-3 || n(n->v)!=1) return 0;
+  if(T(n->v)!=-3 || !n(n->v)) return 0;
   av=(char*)px(n->v);
-  return '/'==*av || '\\'==*av;
+  return 0!=strpbrk(av,"/\\");
 }
 /* Does b -- a juxt chain -- apply a derived verb built with a bare `/` or `\`?
    That makes an open slot for a do/while controller on its left. */
@@ -4343,6 +4496,138 @@ static pn *postfix_restructure(pgs *s, pn *a, pn *b) {
   return postfix_peel_el(s,a,b);
 }
 
+/* A verb with no dyadic form: a builtin monad (abs) or a predefined one
+   (gtime).  It cannot take a left argument, so an operand in front of it is
+   never written into its left slot.
+
+   With an argument after the verb the operand is juxtaposed with the result,
+   {x*2} abs 3 is {x*2}(abs 3).  That was so for a literal or a name; an
+   application waits in the verb's left slot for its head and stayed there:
+   q[1] abs -3 dropped q[1] and gave 3, an undefined zz[1] abs -3 gave 3 with
+   no value error, and w[] abs ran abs on w[].  A predefined monad dropped
+   every left operand, {x*2} gtime 0 was gtime 0.
+
+   With nothing after the verb the phrase is a train, and the operand is a
+   MEMBER of it, applied to what the members after it return -- the train
+   called on x gives what the same text gives with x written after it:
+   ({x*2} abs floor) -1.2 is {x*2} abs floor -1.2, 4.0.  It was bound to abs
+   as a left argument instead, a type error on every call.  The member is any
+   value: a lambda, a function a name holds ((g abs)x is g abs x), a list,
+   which indexes ((v abs) 1 is v abs 1).  It is closed in a group marked
+   `member`; train_member_bc compiles that to a sub-program and rc5 evaluates
+   it when the train is built, as it does the left operand of a 1+ (t847). */
+static int monad_only_pn(pn *b) {
+  return b && b->t==1 && !b->a[0] && (0xc6==s(b->v) || 0xc9==s(b->v));
+}
+/* a bare train whose head has no left slot: a monad-only verb, or a value
+   member already standing there */
+static int train_head_no_left(pn *b) {
+  pn *h;
+  if(!b || b->t!=7 || b->grouped || !b->m) return 0;
+  h=b->a[0];
+  return h && ((h->t==6 && h->member) || (monad_only_pn(h) && !h->a[1]));
+}
+/* a juxtaposed with the expression b */
+static pn *juxt_pn(pgs *s, pn *a, pn *b) {
+  pn *q=pnnewi(s,1,0xff,0,2,1,a->i,a->line);
+  q->a[0]=a;
+  q->a[1]=b;
+  return q;
+}
+/* the operand a as a member in front of the train b, or of the lone
+   monad-only verb b */
+static pn *train_prepend_value(pgs *s, pn *a, pn *b) {
+  pn *g=a,*q;
+  if(a->t!=6) { g=pnnewi(s,6,0,0,1,1,a->i,a->line); g->a[0]=a; }
+  g->member=1;
+  if(b->t==7) {
+    b->m++;
+    b->a=xrealloc(b->a,b->m*sizeof(pn*));
+    i(b->m-1,b->a[b->m-i-1]=b->a[b->m-i-2])
+    b->a[0]=g;
+    return b;
+  }
+  q=pnnewi(s,7,0,0,2,1,a->i,a->line);
+  q->a[0]=g;
+  q->a[1]=b;
+  return q;
+}
+/* a in front of the monad-only verb b: juxtaposed with b's result when b
+   has its argument, a member of the train when it has none */
+static pn *monad_juxt(pgs *s, pn *a, pn *b) {
+  return b->a[1] ? juxt_pn(s,a,b) : train_prepend_value(s,a,b);
+}
+
+/* A verb with its left operand and nothing to its right is a projection (1+).
+   r003_ tags the plain shapes t==11 itself.  The ones whose left operand is a
+   bracket application -- f[1]+, (f[1])+, sin[1]+, (1 2 3[1]). -- kept t==1
+   and compiled to a dyad token with one operand, a parse error at run time,
+   where (f 1)+ and (f@1)+ gave 1+.  The left side of a t==11 is a noun leaf or
+   a group, so close the application in a group: f[1]+ is (f[1])+ (t844).
+   Plain primitives only: a named verb with one operand already projects,
+   and : is an assignment with nothing to assign.  A primitive with its
+   adverbs (+/, one token) is the same case: f[1]+/ is (f[1])+/, as 1+/ is.
+
+   When a TRAIN follows the application the first verb of the train takes it
+   the same way: f[1]+- is the train of (f[1])+ and -, as 1+- is the train of
+   1+ and -.  That arrives as the application juxtaposed with the train, which
+   applied a value to a train: a type error (t846).
+
+   Returns the node to keep in b's place. */
+static int trailing_verb_pn(pn *b) {
+  if(!b || b->t!=1 || b->a[1]) return 0;
+  if(0xc1==s(b->v)) return 1;
+  return !s(b->v) && b->v!=58 && b->v!=0xff && b->v && strchr(P,(int)b->v);
+}
+static pn *trailing_dyad(pgs *s, pn *b) {
+  pn *l,*q,*h,*tr;
+  /* The brackets of an application wait in the left slot of the verb after
+     them until their head arrives.  A monad-only verb has no use for what is
+     there once it is an application: put it in front (q[1] abs 3).  A known
+     verb on the left (ep[-]sqr x) is postfix_restructure_top's to move. */
+  if(b->t==1 && (0xc6==s(b->v) || 0xc9==s(b->v)) && b->a[0]
+     && b->a[0]->t!=4 && !is_headless_chain(b->a[0])
+     && !known_verb_valence_pn(b->a[0])) {
+    l=b->a[0];
+    b->a[0]=0;
+    return monad_juxt(s,l,b);
+  }
+  if(b->t==1 && b->v==0xff && b->a[0] && b->a[1] && b->a[1]->t==7 && !b->a[1]->grouped) {
+    tr=b->a[1]; h=tr->m?tr->a[0]:0; l=b->a[0];
+    if(l->t==4 || is_headless_chain(l)) return b;
+    if(train_head_no_left(tr)) return train_prepend_value(s,l,tr);  /* q[1] abs floor */
+    if(!h || !trailing_verb_pn(h) || h->a[0]) return b;
+    q=pnnewi(s,6,0,0,1,1,l->i,l->line);
+    q->a[0]=l;
+    h->a[0]=q;
+    h->t=11;
+    return tr;
+  }
+  if(!trailing_verb_pn(b) || !b->a[0]) return b;
+  l=b->a[0];
+  if(l->t==4 || is_headless_chain(l)) return b;  /* a plist still waiting for its head */
+  q=pnnewi(s,6,0,0,1,1,l->i,l->line);
+  q->a[0]=l;
+  b->a[0]=q;
+  b->t=11;
+  return b;
+}
+
+/* A group around an EXPRESSION, a verb node that has operands: (f 1), (1+2),
+   (#x), (g').  In front of a train such a group is a value, the left operand
+   of the train's first verb, as a literal is.  It was taken for a train
+   member all the same: (f 1)+- a parse error, (1+2)+- the train ++- with both
+   operands dropped.  A bare leaf and a known verb stay members, and so does
+   an adverb with no verb, (\:), which is the parse error t795 pins. */
+static int group_holds_expr_pn(pn *a) {
+  pn *n=a->a[0];
+  if(n->t!=1) return 0;
+  if(!n->a[0] && !(n->m>1 && n->a[1])) return 0;
+  if(known_verb_valence_pn(a)>0) return 0;
+  if(n->v==0xff && n->a[0] && is_adverb_pn(n->a[0])) return 0;
+  return 1;
+}
+
 static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
   pn *q;
   pn *b=s->V[s->vi--];
@@ -4415,6 +4700,7 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
   }
   else if(a->t==2 && b->a[0] && (b->a[0]->t==4 || is_headless_chain(b->a[0]))) {
     b->a[0]=attach_args(s,a,b->a[0]);
+    b=trailing_dyad(s,b);  /* f[1]+ */
     s->V[s->vi]=b;
   }
   else if(V(a) && (b->t==4 || is_headless_chain(b))
@@ -4453,6 +4739,13 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
     }
     else if(0x85!=s(a->v)&&!is_headless_chain(b)&&b->a[0]&&(b->a[0]->t==4||is_headless_chain(b->a[0]))) { /* sqr[2]+sqr[3] */
       pn *ap=attach_args(s,a,b->a[0]);
+      if(known_projection_pn(ap) && !b->a[1] && (0xc6==s(b->v) || 0xc9==s(b->v))) {
+        /* a monad-only verb has no left slot for the projection to be the
+           value of: +[1;]abs is the train, as +[1;]abs floor is */
+        b->a[0]=0;
+        s->V[s->vi]=known_train_join(s,ap,b);
+        return;
+      }
       if(known_projection_pn(ap) && !b->a[1]) {
         /* The bracket tail has already absorbed the following dyad, so
            `+[;2],` reaches this branch before `+[;2]` exists as a standalone
@@ -4463,7 +4756,7 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
         b->a[0]=q;
         b->t=11;
       }
-      else b->a[0]=ap;
+      else { b->a[0]=ap; b=trailing_dyad(s,b); }  /* sin[1]+ */
       s->V[s->vi]=b;
     }
     /* Issue #2 Pass 6 cleanup: `a->t==7 && 0x85==s(b->v)` retired
@@ -4584,8 +4877,10 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
       q->a[1]=b;
       s->V[s->vi]=q;
     }
+    else if(monad_only_pn(b)) s->V[s->vi]=monad_juxt(s,a,b);  /* q[1] abs 3 */
     else { /* (1+2)*3 */
       b->a[0]=a;
+      b=trailing_dyad(s,b);  /* (f[1])+ */
       s->V[s->vi]=b;
     }
   }
@@ -4605,7 +4900,8 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
     else a->a[1]=b;
   }
   else if((a->t==2||a->t==6) && V(b)) {
-    if(b->t==7 && a->t==6 && a->m==1 && a->a[0] && a->a[0]->t==1) { /* =(,)(|)(|,)0, */
+    if(b->t==7 && a->t==6 && a->m==1 && a->a[0] && a->a[0]->t==1
+       && !group_holds_expr_pn(a)) { /* =(,)(|)(|,)0, */
       b->m++;
       b->a=xrealloc(b->a,b->m*sizeof(pn*));
       i(b->m-1,b->a[b->m-i-1]=b->a[b->m-i-2])
@@ -4617,6 +4913,7 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
       b->a[0]=a->a[0];  /* (0:) . args */
       s->V[s->vi]=b;
     }
+    else if(train_head_no_left(b)) s->V[s->vi]=train_prepend_value(s,a,b);  /* {x*2} abs floor */
     else if(b->t==7 && b->grouped) {
       /* Parens close the value (r012 marked the grouped train), so this is
          value JUXTAPOSITION, not train absorption: {x}(<2+) must mean what
@@ -4651,9 +4948,13 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
          plist never applied.  The juxt(group, plist) node is the shape
          `(x)[0]` already compiles to.  Not when an adverb follows in the
          chain: `(;{})[]'0` is the bracketed-adverb form a[]'x, which the
-         evaluator recognizes from the unattached plist (t808/t809/t812). */
+         evaluator recognizes from the unattached plist (t808/t809/t812).
+         That form has ONE bracket group; a chain of them has no head to be
+         recognized by and was a parse error, so it attaches whatever follows:
+         (ff)[0][1]'p is ff[0][1]'p (t846). */
       if(b->a[0] && (b->a[0]->t==4||is_headless_chain(b->a[0])) && b->v!=58
-         && (b->v!=0xff || (a->t==6 && !has_adverb_in_chain(b)))) {
+         && (b->v!=0xff || (a->t==6 && (!has_adverb_in_chain(b)
+                                        || is_headless_chain(b->a[0]))))) {
         if(is_headless_chain(b->a[0])) { b->a[0]=attach_args(s,a,b->a[0]); }
         else {
           q=pnnewi(s,1,0xff,0,2,1,a->i,a->line);
@@ -4661,9 +4962,17 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
           q->a[1]=b->a[0];
           b->a[0]=q;
         }
+        b=trailing_dyad(s,b);  /* (1 2 3)[1]+ */
         s->V[s->vi]=b;
       }
-      else if(b->a[0] && b->a[0]->v==0xff) {
+      /* Not when b is a derived verb with nothing to its right -- a bracket
+         application closed by an adverb, {x+y}[1]/ -- for then a is its left
+         argument, as it is for the bare f/: 10 {x+y}[1]/ is 10({x+y}[1]/).
+         Joining a to the application first made it (10 {x+y}[1])/, a noun
+         applied to a function, and the held form a type error where
+         10 {x+y}[1]/2 is 12 (t845). */
+      else if(b->a[0] && b->a[0]->v==0xff
+              && !(b->v==0xff && is_adverb_pn(b->a[1]))) {
         q=pnnewi(s,1,0xff,0,2,1,a->i,a->line);
         q->a[0]=a;
         q->a[1]=b->a[0];
@@ -4686,7 +4995,7 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
       }
       else if(b->a[1]) {
         if(0xcc==s(b->v)) b->v = set_sx(b->v,0xcd); /* 0:x -> a 0:x */
-        if(0xc6==s(b->v)) {
+        if(0xc6==s(b->v) || 0xc9==s(b->v)) {
           q=pnnewi(s,1,0xff,0,2,1,a->i,a->line);
           q->a[0]=a;
           q->a[1]=b;
@@ -4711,6 +5020,7 @@ static void r003_(pgs *s) { /* body of e > o ez (wrapped by r003) */
         b->a[0]=a;
         s->V[s->vi]=b;
       }
+      else if(monad_only_pn(b)) s->V[s->vi]=train_prepend_value(s,a,b);  /* {x*2} abs */
       else {
         /* A literal lambda is no different from the same value reached
            through a name or singleton parentheses here.  The former
@@ -4746,6 +5056,15 @@ static pn *postfix_restructure_top(pgs *s, pn *r) {
      && known_verb_valence_pn(r->a[1])>0
      && !projection_operand_verb(r->a[1]))
     return known_train_join(s,r->a[0],r->a[1]);
+  /* An APPLICATION in front of a bare train is the left operand of the
+     train's first verb, as a literal is: sin[1]+- and (f[1])+- are the train
+     of (..)+ and -.  Some reductions build juxt(application, train) without
+     passing a trailing_dyad site (a verb head, a parenthesised application). */
+  if(r->t==1 && r->v==0xff && r->m>=2 && r->a[0] && r->a[1]
+     && r->a[1]->t==7 && !r->a[1]->grouped
+     && r->a[0]->t==19 && !is_headless_chain(r->a[0])
+     && !known_verb_valence_pn(r->a[0]))
+    return trailing_dyad(s,r);
   /* A postfix application can arrive with its syntactic left context already
      installed in a[0].  There are two reasons that value belongs outside:
 
@@ -4927,7 +5246,10 @@ static void r013(pgs *s) { /* plist > '[' elist ']' pz */
   else if(a->t==4&&is_headless_chain(b)) { /* [] [][]... */
     s->V[s->vi]=chain_prepend(s,a,b);
   }
-  else if(a->t==4&&b->a[0]&&is_headless_chain(b->a[0])&&b->v==0xff) { /* [] [][]...v */
+  /* (any verb, not only juxtaposition: a third bracket group before a dyad,
+     x[0][1][0]+1, was left out of the chain and parsed as x[0] applied to the
+     rest, a parse error where x[0][1]+1 and x[0][1][0] work) */
+  else if(a->t==4&&b->a[0]&&is_headless_chain(b->a[0])&&b->t==1) { /* [] [][]...v */
     b->a[0]=chain_prepend(s,a,b->a[0]);
     s->V[s->vi]=b;
   }

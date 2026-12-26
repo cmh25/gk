@@ -1,0 +1,69 @@
+/ the lambda parameter scan (fn.c fnd_) reads names and symbols the way the
+/ lexer does.  A symbol's letters are never parameters: not when the symbol
+/ directly follows a name (d`y), and not in the later segments of a path
+/ symbol (`pt.y).  Both grew phantom parameters: {d`y} had valence 2, so
+/ {d`y}[] and {x+d`y}1 were projections, and an amend through `pt.y inside a
+/ lambda never ran.  And the character that ends a name or a symbol belongs
+/ to what follows it: a lambda directly after a dotted name or a symbol was a
+/ parse error ({ns.f{x+1}}), and a string directly after a name glued the
+/ next name onto it ({f"abc"x} scanned fx, so x was not a parameter).
+d:.((`x;7);(`y;8);(`z;9))
+pt.x:1 2 3
+pt.y:4 5 6
+pt.z:7 8 9
+o.e:.((`x;70);(`y;80))
+ns.f:{x 3}
+f:{x,x}
+k:10 20 30
+/ a symbol directly after a name
+{d`y}[]
+{d`z}[]
+{d`x`y`z}[]
+{d `y}[]
+{x+d`y}1
+{y+d`x}[1;2]
+{d`y;x}7
+{x`y}d
+{o.e`y}[]
+{.k.d`y}[]
+{[a]d`y}0
+{d`y}'1 2
+/ the dot verb, then a symbol
+{d.`y}[]
+{d .`y}[]
+{x.`y}d
+{d.,`y}[]
+/ a path symbol
+{`pt.y}[]
+{`pt.y 0}[]
+{`pt.z 0}[]
+{`.k.pt.z 0}[]
+{`a`pt.y}[]
+{(`pt.y;x)}7
+{`pt.z;y}[1;2]
+{`pt.x[0]+y}[1;2]
+{[a]`pt.y a}0
+{`pt.y}'1 2
+g:{@[`pt.y;0;+;1]}
+g[]
+pt.y
+/ a lambda directly after a dotted name or a symbol
+{ns.f{x+1}}[]
+{ns.f{x+y}[1]}[]
+{ns.f{x+1};x}5
+{ns.f{x+1};y}[5;6]
+{.k.ns.f{x+1}}[]
+{$[0;`a{x};y]}[5;6]
+{$[0;`ns.f{x};y]}[5;6]
+{$[0;d.{x};y]}[5;6]
+/ a string directly after a name or a symbol
+{f"0123456789"x}3
+{f"ab"y}[0;1]
+{x"abc"y}[{#x};1]
+{x"abc"}[{#x}]
+{`"k"x}1
+{`f"abc"}[]
+{ns.f"abcdef"}[]
+{ns.f"a}b{"}[]
+{f"y"}[]
+\\

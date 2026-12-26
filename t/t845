@@ -1,0 +1,121 @@
+/ an adverbed verb held as a value applies as it does inline, in every spelling
+/ a dyad with two arguments: each-right, each-left, each (the adverb was dropped: h[2 3;2 3] was 4 6)
+h:+/
+2 3+/2 3
+h[2 3;2 3]
+2 3 h 2 3
+.[h;(2 3;2 3)]
+h:+\
+h[2 3;2 3]
+h:,'
+h[1 2;3 4]
+/ an open slot keeps the adverb
+h:+/
+h[2 3;]
+h[2 3;] 4
+f2:{x+y}
+h:f2/
+h[10 20;]
+h[10 20;] 1
+/ a builtin under an adverb with one bracket argument (it was the projection mul[2 3 4])
+h:mul/
+h[2 3 4]
+h:mul\
+h[2 3 4]
+h:mul'
+h[2]
+h:floor\
+h[2.5]
+h:mul/
+h[10 20;]
+/ a composition under an adverb (held, the adverb was ignored: 4.0)
+(floor sqrt)/16.0
+h:(floor sqrt)/
+h 16.0
+c:floor sqrt
+h:c/
+h 16.0
+h[16.0]
+(floor sqrt)\[2;16.0]
+h:c\
+h[2;16.0]
+2 h 16.0
+g:(2 c\)
+g 16.0
+((floor sqrt)/)~c/
+/ a list or a dict under an adverb is indexed, held as inline
+v:1 2 0
+v\1
+h:v\
+h 1
+3 h 1
+h[3;1]
+g:(3 v\)
+g 1
+val v/
+h'0 1
+v\'0 1
+2 v\'0 1
+d:.((`a;`b);(`b;`a))
+d/`a
+3 d/`a
+3 d\`a
+h:d\
+h `a
+(d/)`a
+/ a fixed dyad under an adverb
+k:10-
+k\[3;0]
+(10-)\[3;0]
+h:k\
+h[3;0]
+2 h 3
+/ a projection with two open slots, inline
+p2:{x+y+z}[;;1]
+10 p2/2 3
+10 p2'2 3
+10 20 p2'2 3
+/ a held do with a projection or a composition as its verb
+p1:{x-y}[10]
+2 p1\3
+g:(2 p1\)
+g 3
+g:(2 (abs floor)\)
+g 2.5
+/ each over a held seeded verb
+g:(10{x+y}/)
+g'(2 3;4)
+(g')(2 3;4)
+h:g'
+h(2 3;4)
+h[(2 3;4)]
+/ a bracket application closed by an adverb takes the left argument whole
+10 {x+y}[1]/2
+g:(10 {x+y}[1]/)
+g 2
+/ a count or a test for a monad passes through a further each
+f1:{10-x}
+2 f1\'3 4
+{x<5}f1\'3 4
+2 f1/'3 4
+2{x+1}\'0 1
+2 abs\'3 -4
+2 k\'3 4
+h:f1\
+2 h'3 4
+f1\'[2;3 4]
+abs\'[2;3 -4]
+(10-)\'[2;3 4]
+/ any other left value stays where it was
+l:10 20 30 40 50 60 70 80
+l{x}/'3 4
+/ they print so that they read back
+5:(2 v/)
+5:d/
+5:k\
+5:g'
+5:(floor sqrt)/
+(. 5:(2 v\))1
+(. 5:d/)`a
+(. 5:(10-)\)[3;0]
+\\

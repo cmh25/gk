@@ -1,0 +1,59 @@
+/ a bracket application left of a trailing verb is a projection, as its other spellings are: f[1]+ is (f 1)+ (it was a parse error)
+f:!10
+f[1]+
+(f[1]+)
+(f[1] +)
+((f[1]) +)
+(f[1])+
+(f 1)+
+(f@1)+
+(f[1]+)2
+g:f[1]+
+g 5
+5:g
+/ every primitive
+f[1]-
+f[1],
+f[1]@
+f[1]#
+f[1]_
+f[1]~
+f[1]=
+/ dot prints with its space
+(1 2 3[1]).
+f[1] .
+f[1].
+/ any bracket application: a literal, a lambda, a builtin, a dict, a handle, a matrix
+1 2 3[1]+
+"ab"[0],
+{x+1}[2]+
+abs[-3]+
+d:.,(`a;1)
+d[`a]+
+`f[1]+
+m:(1 2;3 4)
+m[1;0]+
+m[1][0]+
+f[]+
+/ behind a parenthesised head
+(1 2 3)[1]+
+(f)[1]+
+(m[1])[0]+
+/ in a list, as an argument, in a lambda
+(f[1]+;2)
+(+;f[1]+)
+{x 2}[f[1]+]
+{(f[1]+)x}5
+{[a]a[1]+}[f]
+/ a function in front takes the projection as its argument
+g:abs f[2]-
+g 5
+/ with a right operand nothing changes
+f[1]+5
+f[1]+f[2]
+(f[1])+5
+/ : still has nothing to assign, and a noun in front of a projection is not its left argument
+@[.;"f[1]:";:]
+@[.;"f[1] f[2]+";:]
+@[.;"(f 1)(f 2)+";:]
+\\

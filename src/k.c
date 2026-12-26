@@ -172,17 +172,20 @@ void kinit(void) {
 
 /* prints bare?  Exactly when the lexer (lex.c gsym_) reads the bare spelling
    `s back as this one symbol, so print and read round-trip spelling for
-   spelling: a letter or '.', then letters, digits and single dots (two dots
-   in a row end a bare symbol), a trailing dot allowed; and the empty symbol,
-   which prints as a bare backtick.  Anything else is quoted: `"a b", `"1a".
-   Looser than a dict key (dict.c nameseg): `a.1 and `a. print bare but are
-   not names. */
+   spelling: the spelling of a name -- segments (a letter, then letters or
+   digits) joined by single dots, with an optional leading dot -- and the
+   empty symbol, which prints as a bare backtick.  A dot that no letter
+   follows is the verb, not part of a symbol, so anything else is quoted:
+   `"a b", `"1a", `"a.", `"a.1", `".".  A dict key (dict.c nameseg) is one
+   segment of this: `a.b prints bare but is a path, not a key. */
 static i32 vname(char *s, i32 n) {
   i32 i;
   if(!n) return 1;
   if(s[0]!='.'&&!isalpha((unsigned char)s[0])) return 0;
-  for(i=1;i<n;i++)
-    if(!isalnum((unsigned char)s[i]) && (s[i]!='.'||s[i-1]=='.')) return 0;
+  for(i=0;i<n;i++) {
+    if(s[i]=='.') { if(i+1>=n||!isalpha((unsigned char)s[i+1])) return 0; }
+    else if(!isalnum((unsigned char)s[i])) return 0;
+  }
   return 1;
 }
 
@@ -387,6 +390,21 @@ static void psa(K x, char *s, char *e) {
   else { mprintf("%s",s); i(nx,ps_(pxs[i]); if(i<nx-1)mprintf(" ")) mprintf("%s",e); }
 }
 
+/* Two pieces of a function's display meet at offset at of the print buffer: the
+   left operand and the verb of a fixed dyad, the seed and the verb of a seeded
+   fold, two members of a composition.  They are printed side by side, k style
+   (1+, {x}-, "abc"in), except where the two would then read as one token: a
+   number or a symbol running into a named verb or a file verb (`a in printed
+   `ain, 1 jd printed 1jd, `f 0: printed `f0:), two names (abs floor printed
+   absfloor), and a dot after a number or a name or before either (1 2 3 . printed
+   1 2 3., a float vector).  A space goes there, so the display reads back as
+   the function it shows (t837). */
+static int pjw(int c) { return isalnum((unsigned char)c)||c=='.'; }
+static void pjoin(size_t at) {
+  const char *m=mbuffer();
+  if(at && at<mlen() && (pjw(m[at-1])||m[at-1]=='`') && pjw(m[at])) mgap(at);
+}
+
 const char* kprint_(K x, char *s, char *e, char *s0) {
   K *px;
   i32 sm=32,sp=0;
@@ -488,8 +506,23 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
            Print inner shape then suffix av.  (Pass 9: the d9
            case above peels its own chain; this branch still
            covers nested 0xda/0xc5 inner. */
+        /* An adverb on a composition applies to the whole of it, so the
+           composition is delimited: (floor sqrt)/.  Bare, floor sqrt/ reads
+           back as floor composed with sqrt/.  (One that carries an adverb of
+           its own, from an older serialized value, prints its own parens.) */
+        if(0xc5==s(wf) && !n(((K*)px(wf))[1])) {
+          mprintf("%s(",s); kprint_(wf,"","",s0); mprintf(")%s%s",avp,e);
+          break;
+        }
         kprint_(wf,s,"",s0);
         mprintf("%s%s",avp,e);
+        break;
+      }
+      if(0xd0==s(wf)||0xd7==s(wf)) {
+        /* likewise a fixed dyad: (10-)/ is the projection under over, where
+           10-/ is 10 with -/; and a held seeded form, (10 f/)', where
+           10 f/' is the seed with both adverbs */
+        mprintf("%s(",s); kprint_(wf,"","",s0); mprintf(")%s%s",avp,e);
         break;
       }
       if(0xc0==s(wf)) {
@@ -499,9 +532,13 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
         mprintf("%s%c%s%s",s,vc,avp,e);
       } else {
         /* noun operand (e.g. 5'): print the operand then the av suffix,
-           rather than blanking it to a space. */
-        kprint_(wf,s,"",s0);
-        mprintf("%s%s",avp,e);
+           rather than blanking it to a space.  A dict is delimited: its
+           spelling opens with the . verb, which would take the adverb. */
+        if(0x80==s(wf)) { mprintf("%s(",s); kprint_(wf,"","",s0); mprintf(")%s%s",avp,e); }
+        else {
+          kprint_(wf,s,"",s0);
+          mprintf("%s%s",avp,e);
+        }
       }
       break;
     }
@@ -517,7 +554,7 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
       K av=px[1];
       if(n(av)) {
         mprintf("%s(",s);
-        i(n(f),kprint_(pff[i],"","",""))
+        i(n(f),size_t at=mlen();kprint_(pff[i],"","","");if(i)pjoin(at))
         mprintf(")%s%s",(char*)px(av),e);
       }
       else {
@@ -529,13 +566,16 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
              composition member likewise: flat `{x}<2+` re-parses as the
              bare train (dyadic < reading); `{x}(<2+)` re-parses as the
              value juxtaposition that built it.  Other train adjacency is
-             already unambiguous and keeps its established compact display. */
-          if(i && (0xc5==s(pff[i])
-                   || (0xd0==s(pff[i]) && 0xc0==s(pff[i-1])
-                       && 2==ck(pff[i-1])%32))) {
+             already unambiguous and keeps its established compact display.
+             A dictionary standing in the train as a value, d abs, is
+             delimited too: its spelling opens with the . verb. */
+          if((i && (0xc5==s(pff[i])
+                    || (0xd0==s(pff[i]) && 0xc0==s(pff[i-1])
+                        && 2==ck(pff[i-1])%32)))
+             || (0x80==s(pff[i]) && i+1<n(f))) {
             mprintf("("); kprint_(pff[i],"","",""); mprintf(")");
           }
-          else kprint_(pff[i],"","","");
+          else { size_t at=mlen(); kprint_(pff[i],"","",""); if(i) pjoin(at); }
         )
         mprintf("%s",e);
       }
@@ -562,8 +602,10 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
       }
       else {
         kprint_(px[0],s,"",s0);
+        size_t at=mlen();
         if(s(px[1])) kprint_(px[1],"",e,s0);
         else { u32 c2=ck(px[1])%32; if(c2<strlen(P)) mprintf("%s%c%s","",P[c2],e); else mprintf("%s%s","",e); }
+        pjoin(at);
       }
       break;
     case 0xd1: mprintf("%s%s%s",s,sk(x),e); break;
@@ -571,8 +613,21 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
     case 0xd3: mprintf("%s%s%s",s,sk(x),e); break;
     case 0xd7:
       px=px(x);
+      /* A numeric seed before a numeric data verb would read back as one
+         vector, 2 1 2 0/ for the count 2 and the list 1 2 0; delimit the
+         list: 2(1 2 0)/. */
+      if(0xda==s(px[1]) && !s(px[0]) && !s(((K*)px(px[1]))[0])) {
+        K *pw=px(px[1]); K sd=px[0], dv=pw[0];
+        i8 ts=T(sd)<0?-T(sd):T(sd), td=T(dv)<0?-T(dv):T(dv);
+        if((1==ts||2==ts||8==ts||9==ts) && (1==td||2==td||8==td||9==td)) {
+          char *avp=(T(pw[1])==-3 && n(pw[1])>0) ? (char*)px(pw[1]) : "";
+          kprint_(sd,s,"",s0);
+          mprintf("("); kprint_(dv,"","",s0); mprintf(")%s%s",avp,e);
+          break;
+        }
+      }
       kprint_(px[0],s,"",s0);
-      kprint_(px[1],"",e,s0);
+      { size_t at=mlen(); kprint_(px[1],"",e,s0); pjoin(at); }
       break;
     case 0xd9:
       px=px(x);
@@ -724,11 +779,18 @@ K kreserved_val(char *p) {
    0xda wrappers and the legacy adverb slot on 0xc5 compositions use the
    same rule. */
 static K val_apply_adverbs(K f,K wav) {
-  K vf=val(f);
-  if(E(vf)) return vf;
-  i32 vn=ik(vf);
-  _k(vf);
   char *avp=(T(wav)==-3&&n(wav)>0)?(char*)px(wav):"";
+  i32 vn;
+  /* A data value under over or scan is a monad: v/x indexes to a fixed
+     point.  It had no valence, so nothing that asks for one before applying
+     (each over a held v/, a while test) could use it. */
+  if((!s(f)||0x80==s(f)) && f>=20 && ('/'==*avp||'\\'==*avp)) vn=1;
+  else {
+    K vf=val(f);
+    if(E(vf)) return vf;
+    vn=ik(vf);
+    _k(vf);
+  }
   for(int i=0;avp[i];++i) {
     if(avp[i]=='\'') ; /* each preserves valence */
     else if(avp[i]=='/'||avp[i]=='\\') vn=(vn>=2)?2:1;
@@ -1017,9 +1079,65 @@ cleanup:
   return e;
 }
 
+
+/* nul as the target of an amend is the empty dict, at every level of a path.
+   An undefined name reads as nul, so this is what makes
+     u[`a]:5   u[`a;`b]:5   u[`a],:5   @[`u;`a;:;5]   .[`u;`a`b;:;5]
+   all build u, and what makes a key that is not there yet behave the same
+   anywhere in a path (its old value, where a function sees it, is nul).  A
+   target that comes out with nothing put in is still nul, not an empty dict:
+   @[nul;();:;9] is nul.  Any other index into nul is an index into an empty
+   dict (.[nul;0;:;9] is a type error; it used to give 9).  The rule lived in
+   some of the forms only -- d[`a]:v and .[d;`a;:;v] made the dict,
+   @[d;`a;:;v] was a rank error and .[d;`a`b;:;v] a type error (t839). */
+/* Amend through a symbol handle (@[`v;..], .[`d.a;..], .[`.k.d.a;..]): the
+   handle's value is fetched, amended, and assigned back, as if by name -- the
+   same for a relative and an absolute handle.  hget/hput are the two ends,
+   shared by the four entry points below (t838).
+
+   A value nothing else holds is amended where it stands.  That is all an
+   absolute handle used to count on: its result was dropped, never assigned.
+   So an amend that made a new object -- the whole value replaced or grown, a
+   type change, an undefined target (.[`.k.q.r;();:;9]) -- reported success and
+   stored nothing; and on a value something else held too, dot amend changed
+   that holder as well (w:v; .[`.k.v;0;:;9] changed w) while at amend copied
+   and then dropped the copy.
+
+   hget returns the value to amend, owned by the caller (nul for a handle that
+   names nothing; a copy error comes back as the value).  *own is the fetched
+   object when it is amended where it stands, else 0. */
+static K hget(K h, K *own) {
+  K d=scope_get(scope_home(),h);  /* the fn's namespace, not the caller's */
+  *own=0;
+  if(E(d)) return null;
+  if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) {
+    /* something else holds it too: amend a copy -- except the root and the
+       directories on the current path, which every scope holds and which
+       cannot be replaced (scope_set_), only amended as they stand */
+    if(!(0x80==s(d) && scope_onpath(sk(h)))) { K c=kcp(d); _k(d); return c; }
+  }
+  *own=d;
+  return d;
+}
+/* stores the result r (consumed) under the handle and returns the handle.
+   own is hget's: through an absolute handle a result that is still that
+   object is already where it belongs, so nothing is assigned -- the root and
+   the current directory cannot be assigned at all.  Everything else is
+   assigned, and a
+   refused assignment (a text that is not a name, a reserved name, replacing
+   the current directory) is the error. */
+static K hput(K h, K r, K own) {
+  char *n=sk(h);
+  K p;
+  if(r==own && ('.'==*n||!*n)) { _k(r); if(nwatch) watch_fire_fq(n); return h; }
+  p=scope_set(scope_home(),h,r); if(E(p)) return p;
+  _k(p);
+  return h;
+}
+
 K kamendi3(K d, K i, K f) {
-  K r,e,sym=0,t,*prk;
-  int kt=0;
+  K r,e,sym=0,own=0,t,*prk;
+  int wn=0;
 
   if(d==inull||i==inull||f==inull) {
     K args=tn(0,3); K *pa=px(args);
@@ -1034,22 +1152,12 @@ K kamendi3(K d, K i, K f) {
 
   if(!d) { e=KERR_TYPE; goto cleanup; }
   if(!ISF(f)) { e=KERR_TYPE; goto cleanup; }
-  if(4==T(d)&&!s(d)) {
-    if('.'==*sk(d)||0==*sk(d)) kt=1;
-    K d2=scope_get(scope_home(),d); sym=d; d=d2;  /* the fn's namespace, not the caller's */
-    //if(!d) d=null;
-    //EC(d);
-    if(E(d)) d=null;
-  }
-  if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); EC(d2); _k(d); d=d2; }
+  if(4==T(d)&&!s(d)) { sym=d; d=hget(sym,&own); EC(d); }
+  else if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); EC(d2); _k(d); d=d2; }
 
   if((s(d) && s(d)!=0x80 && !ISF(d))) { e=KERR_TYPE; goto cleanup; }
 
-  if(T(d)==6) {
-    if(T(i)==6) { _k(f); return d; }
-    if(T(i)<=0 && n(i)==0) { _k(i); _k(f); return d; }
-    _k(i); _k(f); return KERR_INDEX;
-  }
+  if(T(d)==6) { d=dnew(); wn=1; }  /* nul is the empty dict (note above hget) */
 
   if(ISF(d) && 0xc0==s(f) && 32==ck(f)) { /* error trap */
     int e0=EFLAG; EFLAG=0;
@@ -1060,6 +1168,8 @@ K kamendi3(K d, K i, K f) {
     else if(E(t)) { prk[0]=t(1,1); prk[1]=tnv(3,strlen(sk(t)),xmemdup(sk(t),1+strlen(sk(t)))); }
     else { prk[0]=t(1,0); prk[1]=t; }
     r=knorm(r);
+    sym=0;  /* a trap amends nothing: @[`f;x;:] is the result of the call, and
+               f is not assigned (it used to become that result) */
   }
   else if(ISF(d)) { e=KERR_RANK; goto cleanup; }
   else if(0x80==s(d)) r=kamendi3d(d,i,f);
@@ -1067,8 +1177,8 @@ K kamendi3(K d, K i, K f) {
   else { e=KERR_RANK; goto cleanup; }
 
   if(E(r)) return r;
-  else if(sym && kt) { _k(r); if(nwatch) watch_fire_fq(sk(sym)); return sym; }
-  else if(sym) { K p=scope_set(scope_home(),sym,r); if(E(p)) return p; _k(p); return sym; }
+  if(wn && dempty(r)) { _k(r); r=null; }  /* nothing was put in: still nul */
+  if(sym) return hput(sym,r,own);
   else return r;
 cleanup:
   _k(d); _k(i); _k(f);
@@ -1366,10 +1476,11 @@ static K kamendi4v_(K d, K i, K f, K y) {
      typed fast paths below -- their inner switch(ti) has no default -- and
      return d UNCHANGED, so @[1 1 1;1.0;:;0] silently did nothing (and so did
      `di` with a float index).  Reject them like plain indexing does
-     (1 1 1@1.0 is a type error).  A symbol index stays a tolerated miss: the
-     indexed-assign contract a[`x]:5 on a vector is a no-op whose value is the
-     RHS (t802). */
-  if(ti==2||ti==-2||ti==9||ti==-9||ti==3||ti==-3) { e=KERR_TYPE; goto cleanup; }
+     (1 1 1@1.0 is a type error).  A symbol index is the same hole and the
+     same error (1 1 1@`a is one too): it was left as a silent no-op, so
+     @[v;`a;:;9], a deeper .[l;(0;`a);:;9] and the assignment v[`a]:5 all
+     reported success and stored nothing (t839). */
+  if(ti==2||ti==-2||ti==9||ti==-9||ti==3||ti==-3||ti==4||ti==-4) { e=KERR_TYPE; goto cleanup; }
   y=amend_yalias(y); EC(y);   /* y may reach d; d is amended in place */
 
   if(ti==-8 && n(d)<=(u64)INT32_MAX) {
@@ -1798,8 +1909,8 @@ cleanup:
 static K kamendi4v(K d, K i, K f, K y) { return knorm(kamendi4v_(d,i,f,y)); }
 
 K kamendi4(K d, K i, K f, K y) {
-  K r,e,sym=0;
-  int kt=0;
+  K r,e,sym=0,own=0;
+  int wn=0;
 
   if(d==inull||i==inull||f==inull||y==inull) {
     K args=tn(0,4); K *pa=px(args);
@@ -1815,18 +1926,14 @@ K kamendi4(K d, K i, K f, K y) {
 
   if(!d) { e=KERR_TYPE; goto cleanup; }
   if(!ISF(f)) { e=KERR_TYPE; goto cleanup; }
-  if(!s(d) && 4==T(d)) {
-    if('.'==*sk(d)||0==*sk(d)) kt=1;
-    K d2=scope_get(scope_home(),d); sym=d; d=d2;  /* the fn's namespace, not the caller's */
-    if(E(d)) d=null;
-    else if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); _k(d); d=d2; }
-  }
+  if(!s(d) && 4==T(d)) { sym=d; d=hget(sym,&own); }
   /* value path: copy only when shared, like kamendi3.  r<=1 means our ref
      plus at most the binding/pack we consume or overwrite, so at-amend
      (always single-level, slot replacement only) can work in place. */
   else if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); _k(d); d=d2; }
   EC(d);
 
+  if(T(d)==6) { d=dnew(); wn=1; }  /* nul is the empty dict (note above hget) */
   if(T(d)>0) { e=KERR_RANK; goto cleanup; }
   if((s(d)&&s(d)!=0x80)) { e=KERR_TYPE; goto cleanup; }
 
@@ -1834,8 +1941,8 @@ K kamendi4(K d, K i, K f, K y) {
   else r=kamendi4v(d,i,f,y);
 
   if(E(r)) return r;
-  else if(sym && kt) { _k(r); if(nwatch) watch_fire_fq(sk(sym)); return sym; }
-  else if(sym) { K p=scope_set(scope_home(),sym,r); if(E(p)) return p; _k(p); return sym; }
+  if(wn && dempty(r)) { _k(r); r=null; }  /* nothing was put in: still nul */
+  if(sym) return hput(sym,r,own);
   else return r;
 cleanup:
   _k(d); _k(i); _k(f); _k(y);
@@ -1901,16 +2008,18 @@ static K amend_privatize(K t) {
 static K kamend3_(K d, K i, K f) {
   K r,e,*pdu,t,i0,i2,*pv,keys;
   char **pk;
-  typedef struct { K d,i,r,ri,p; u64 j; } sf;
+  typedef struct { K d,i,r,ri,p; u64 j; int wn,un; } sf;
   i32 sm=32,sp=0,*pi;
   sf *stack=0;
   static int dd=0;
   if(++dd>maxr || (!(dd&7)&&stack_low())) { e=KERR_STACK; goto cleanup; }
 
 #define PROPAGATE_RESULT(x) do { \
-    if(sp == 1) { _k(pf->d); pf->d=(x); break; } \
+    K pr_=(x); int un_=0; \
+    if(pf->wn && dempty(pr_)) { _k(pr_); pr_=null; un_=1; } /* nothing was put in: still nul */ \
+    if(sp == 1) { _k(pf->d); pf->d=pr_; break; } \
     sf *p=&stack[pf->p]; \
-    _k(p->r); p->r=(x); \
+    _k(p->r); p->r=pr_; p->un=un_; \
   } while(0)
 
   if(T(i)<=0 && !n(i)) { /* amend entire */
@@ -1923,7 +2032,7 @@ static K kamend3_(K d, K i, K f) {
   if(s(d)&&0x80!=s(d)) { e=KERR_TYPE; goto cleanup; }
 
   stack = xmalloc(sizeof(sf)*sm);
-  stack[sp++] = (sf){k_(d), k_(i), 0, 0, 0, 0};
+  stack[sp++] = (sf){k_(d), k_(i), 0, 0, 0, 0, 0, 0};
 
   while(sp) {
     sf *pf = &stack[sp-1];
@@ -1932,6 +2041,7 @@ static K kamend3_(K d, K i, K f) {
       if(E(g)) { e=g; goto cleanup; }
       pf->d=g;
     }
+    if(6==T(pf->d)) { pf->d=dnew(); pf->wn=1; }  /* nul is the empty dict (note above hget) */
     K d_ = pf->d;
     K i_ = pf->i;
     K r_ = pf->r;
@@ -1944,12 +2054,12 @@ static K kamend3_(K d, K i, K f) {
       }
       if(0x80 == s(d_)) {
         if(T(ri_) == 4) {
-          (void)dset(d_, sk(ri_), r_);
+          if(!pf->un) (void)dset(d_, sk(ri_), r_);  /* nothing was put under the key: it is not made */
           PROPAGATE_RESULT(k_(d_)); goto freeframe;
         }
         else if(T(ri_) == -4) {
           pk=px(ri_);
-          (void)dset(d_, pk[pf->j], r_);
+          if(!pf->un) (void)dset(d_, pk[pf->j], r_);
           _k(pf->r); pf->r=0;
           if(++pf->j==n(ri_)) {
             PROPAGATE_RESULT(k_(d_)); goto freeframe;
@@ -1998,26 +2108,6 @@ static K kamend3_(K d, K i, K f) {
     }
 
     switch(T(d_)) {
-    case  6:
-      switch(T(i_)) {
-      case 1:
-        r=amend_fe(k_(f),0,k_(i_),0);
-        PROPAGATE_RESULT(r);
-        break;
-      case 4:
-        t=amend_fe(k_(f),0,null,0);
-        if(E(t)) { e=t; goto cleanup; }
-        r=dnew();
-        e=dset(r,sk(i_),t); _k(t); if(E(e)) { _k(r); goto cleanup; }
-        PROPAGATE_RESULT(r);
-        break;
-      case 6:
-        r=amend_fe(k_(f),0,tn(0,0),0);
-        PROPAGATE_RESULT(r);
-        break;
-      default: e=KERR_TYPE; goto cleanup;
-      }
-      break;
     case -1: case -2: case -8: case -9: case -3: case -4:
       switch(T(i_)) {
       case  1:
@@ -2056,7 +2146,7 @@ static K kamend3_(K d, K i, K f) {
       if(0x80 == s(d_)) {
         switch(T(i_)) {
         case  4:
-          t=dget(d_,sk(i_)); if(!t) t=dnew();
+          t=dget(d_,sk(i_)); if(!t) t=null;
           r=amend_fe(k_(f),0,t,0); EC(r);
           e=dset(d_,sk(i_),r); _k(r); if(E(e)) goto cleanup;
           PROPAGATE_RESULT(k_(d_));
@@ -2065,11 +2155,11 @@ static K kamend3_(K d, K i, K f) {
           i0=k(3,0,k_(i_)); EC(i0);
           i2=k(16,t(1,1),k_(i_));
           if(E(i2)) { _k(i0); e=i2; goto cleanup; }
-          t=dget(d_,sk(i0)); if(!t) t=dnew();
+          t=dget(d_,sk(i0)); if(!t) t=null;
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2101,7 +2191,7 @@ static K kamend3_(K d, K i, K f) {
             _k(pf->ri); pf->ri=i0;
             if(n(i2)) {
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2118,7 +2208,7 @@ static K kamend3_(K d, K i, K f) {
               if(pf->j>=n(i0)) { _k(i2); e=KERR_INDEX; goto cleanup; }
               t=dget(d_,pi0[pf->j]); if(!t) t=null;
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2139,11 +2229,12 @@ static K kamend3_(K d, K i, K f) {
             keys=pdu[0];
             pk=px(keys);
             if(n(i2)) {
+              if(!n(keys)) { _k(i2); PROPAGATE_RESULT(k_(d_)); break; }  /* no items: nothing to amend */
               _k(pf->ri); pf->ri=k_(keys);
               if(pf->j>=n(keys)) { _k(i2); e=KERR_INDEX; goto cleanup; }
               t=dget(d_,pk[pf->j]); if(!t) t=null;
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2223,7 +2314,7 @@ static K kamend3_(K d, K i, K f) {
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2242,7 +2333,7 @@ static K kamend3_(K d, K i, K f) {
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2270,7 +2361,7 @@ static K kamend3_(K d, K i, K f) {
             _k(pf->ri); pf->ri=i0;
             if(n(i2)) {
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2286,7 +2377,7 @@ static K kamend3_(K d, K i, K f) {
             _k(pf->ri); pf->ri=i0;
             if(n(i2)) {
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2309,7 +2400,7 @@ static K kamend3_(K d, K i, K f) {
               if(pf->j>=n(i0)) { _k(i0); _k(i2); e=KERR_INDEX; goto cleanup; }
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pi0[pf->j]]), i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pi0[pf->j]]), i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
               }
             else {
@@ -2326,7 +2417,7 @@ static K kamend3_(K d, K i, K f) {
               if(pf->j>=n(i0)) { _k(i0); _k(i2); e=KERR_INDEX; goto cleanup; }
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pj0[pf->j]]), i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pj0[pf->j]]), i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
               }
             else {
@@ -2342,7 +2433,7 @@ static K kamend3_(K d, K i, K f) {
               pf->r=tn(0,n(d_));
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pf->j]), i2, 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pf->j]), i2, 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2418,8 +2509,7 @@ cleanup:
 }
 
 K kamend3(K d, K i, K f) {
-  K r,e,sym=0,t,*prk;
-  int kt=0;
+  K r,e,sym=0,own=0,t,*prk;
 
   if(d==inull||i==inull||f==inull) {
     K args=tn(0,3); K *pa=px(args);
@@ -2435,12 +2525,7 @@ K kamend3(K d, K i, K f) {
   if(!d) { e=KERR_TYPE; goto cleanup; }
   if(s(i)) { e=KERR_TYPE; goto cleanup; }
   if(!ISF(f)) { e=KERR_TYPE; goto cleanup; }
-  if(4==T(d)&&!s(d)) {
-    if('.'==*sk(d)||0==*sk(d)) kt=1;
-    K d2=scope_get(scope_home(),d); sym=d; d=d2;  /* the fn's namespace, not the caller's */
-    if(E(d)) d=null;
-  }
-  if(kt) ;
+  if(4==T(d)&&!s(d)) { sym=d; d=hget(sym,&own); EC(d); }
   else if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); EC(d2); _k(d); d=d2; }
 
   // cannot amend entire ktree
@@ -2456,13 +2541,14 @@ K kamend3(K d, K i, K f) {
     else if(E(t)) { prk[0]=t(1,1); prk[1]=tnv(3,strlen(sk(t)),xmemdup(sk(t),1+strlen(sk(t)))); }
     else { prk[0]=t(1,0); prk[1]=t; }
     r=knorm(r);
+    sym=0;  /* a trap amends nothing: @[`f;x;:] is the result of the call, and
+               f is not assigned (it used to become that result) */
   }
   else if((T(d)>0&&T(d)!=6) || ISF(d)) { e=KERR_RANK; goto cleanup; }
   else r=kamend3_(d,i,f);
 
   if(E(r)) return r;
-  else if(sym && kt) { _k(r); if(nwatch) watch_fire_fq(sk(sym)); return sym; }
-  else if(sym) { K p=scope_set(scope_home(),sym,r); if(E(p)) return p; _k(p); return sym; }
+  else if(sym) return hput(sym,r,own);
   else return r;
 cleanup:
   _k(d); _k(i); _k(f);
@@ -2472,16 +2558,18 @@ cleanup:
 static K kamend4_(K d, K i, K f, K y) {
   K r,e,*pdu,t,i0,i2,v,*pv,keys,ym,*pym;
   char **pk;
-  typedef struct { K d,i,y,r,ri,p; u64 j; } sf;
+  typedef struct { K d,i,y,r,ri,p; u64 j; int wn,un; } sf;
   i32 sm=32,sp=0,*pi;
   sf *stack=0;
   static int dd=0;
   if(++dd>maxr || (!(dd&7)&&stack_low())) { e=KERR_STACK; goto cleanup; }
 
 #define PROPAGATE_RESULT(x) do { \
-    if(sp == 1) { _k(pf->d); pf->d=(x); break; } \
+    K pr_=(x); int un_=0; \
+    if(pf->wn && dempty(pr_)) { _k(pr_); pr_=null; un_=1; } /* nothing was put in: still nul */ \
+    if(sp == 1) { _k(pf->d); pf->d=pr_; break; } \
     sf *p=&stack[pf->p]; \
-    _k(p->r); p->r=(x); \
+    _k(p->r); p->r=pr_; p->un=un_; \
   } while(0)
 
   if(T(i)<=0 && !n(i)) { /* amend entire */
@@ -2494,7 +2582,7 @@ static K kamend4_(K d, K i, K f, K y) {
   if(s(d)&&0x80!=s(d)) { e=KERR_TYPE; goto cleanup; }
 
   stack = xmalloc(sizeof(sf)*sm);
-  stack[sp++] = (sf){k_(d), k_(i), k_(y), 0, 0, 0, 0};
+  stack[sp++] = (sf){k_(d), k_(i), k_(y), 0, 0, 0, 0, 0, 0};
 
   while(sp) {
     sf *pf = &stack[sp-1];
@@ -2503,6 +2591,7 @@ static K kamend4_(K d, K i, K f, K y) {
       if(E(g)) { e=g; goto cleanup; }
       pf->d=g;
     }
+    if(6==T(pf->d)) { pf->d=dnew(); pf->wn=1; }  /* nul is the empty dict (note above hget) */
     K d_ = pf->d;
     K i_ = pf->i;
     K y_ = pf->y;
@@ -2517,12 +2606,12 @@ static K kamend4_(K d, K i, K f, K y) {
       }
       if(0x80 == s(d_)) {
         if(T(ri_) == 4) {
-          (void)dset(d_, sk(ri_), r_);
+          if(!pf->un) (void)dset(d_, sk(ri_), r_);  /* nothing was put under the key: it is not made */
           PROPAGATE_RESULT(k_(d_)); goto freeframe;
         }
         else if(T(ri_) == -4) {
           pk=px(ri_);
-          (void)dset(d_, pk[pf->j], r_);
+          if(!pf->un) (void)dset(d_, pk[pf->j], r_);
           _k(pf->r); pf->r=0;
           if(++pf->j==n(ri_)) {
             PROPAGATE_RESULT(k_(d_)); goto freeframe;
@@ -2571,31 +2660,6 @@ static K kamend4_(K d, K i, K f, K y) {
     }
 
     switch(T(d_)) {
-    case  6:
-      /* amending a nonexistent target: create the dict and store, mirroring
-         kamend3_'s case 6.  4-arg form computes the value as fe(f,old,y) with
-         old=null (no prior value).  Previously this dropped the amend (r=null),
-         so e.g. .[`ns;`a;:;1] silently lost the value. */
-      if(i_==inull)i_=null;
-      switch(T(i_)) {
-      case  4:
-        t=amend_fe(k_(f),null,k_(y_),0);
-        if(E(t)) { e=t; goto cleanup; }
-        r=dnew();
-        e=dset(r,sk(i_),t); _k(t); if(E(e)) { _k(r); goto cleanup; }
-        PROPAGATE_RESULT(r);
-        break;
-      case  1:
-        r=amend_fe(k_(f),null,k_(y_),0); EC(r);
-        PROPAGATE_RESULT(r);
-        break;
-      case  6:
-        r=amend_fe(k_(f),tn(0,0),k_(y_),0); EC(r);
-        PROPAGATE_RESULT(r);
-        break;
-      default: e=KERR_TYPE; goto cleanup;
-      }
-      break;
     case -1: case -2: case -8: case -9: case -3: case -4:
       if(i_==inull)i_=null;
       switch(T(i_)) {
@@ -2637,7 +2701,7 @@ static K kamend4_(K d, K i, K f, K y) {
         if(i_==inull)i_=null;
         switch(T(i_)) {
         case  4:
-          t=dget(d_,sk(i_)); if(!t) t=dnew();
+          t=dget(d_,sk(i_)); if(!t) t=null;
           r=amend_fe(k_(f),t,k_(y_),0); EC(r);
           e=dset(d_,sk(i_),r); _k(r); if(E(e)) goto cleanup;
           PROPAGATE_RESULT(k_(d_));
@@ -2646,11 +2710,11 @@ static K kamend4_(K d, K i, K f, K y) {
           i0=k(3,0,k_(i_)); EC(i0);
           i2=k(16,t(1,1),k_(i_));
           if(E(i2)) { _k(i0); e=i2; goto cleanup; }
-          t=dget(d_,sk(i0)); if(!t) t=dnew();
+          t=dget(d_,sk(i0)); if(!t) t=null;
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2706,7 +2770,7 @@ static K kamend4_(K d, K i, K f, K y) {
                  is this frame's SLICE of y -- pushing the outermost y put
                  the whole vector back at every leaf below a symbol level
                  (.[d;(`a`b;`x;`p);:;10 20] set both leaves to 10 20) */
-              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2729,7 +2793,7 @@ static K kamend4_(K d, K i, K f, K y) {
               if(pf->j>=n(i0)) { _k(i2); _k(ym); e=KERR_INDEX; goto cleanup; }
               t=dget(d_,pi0[pf->j]); if(!t) t=null;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){t, i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               _k(ym);
               continue;
             }
@@ -2757,11 +2821,12 @@ static K kamend4_(K d, K i, K f, K y) {
             }
             else ym=0;
             if(n(i2)) {
+              if(!n(keys)) { _k(i2); _k(ym); PROPAGATE_RESULT(k_(d_)); break; }  /* no items: nothing to amend */
               _k(pf->ri); pf->ri=k_(keys);
               if(pf->j>=n(keys)) { _k(i2); _k(ym); e=KERR_INDEX; goto cleanup; }
               t=dget(d_,pk[pf->j]); if(!t) t=null;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){t, i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               _k(ym);
               continue;
             }
@@ -2835,7 +2900,7 @@ static K kamend4_(K d, K i, K f, K y) {
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2854,7 +2919,7 @@ static K kamend4_(K d, K i, K f, K y) {
           _k(pf->ri); pf->ri=i0;
           if(n(i2)) {
             if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+            stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
             continue;
           }
           else {
@@ -2900,7 +2965,7 @@ static K kamend4_(K d, K i, K f, K y) {
             _k(pf->ri); pf->ri=i0;
             if(n(i2)) {
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2916,7 +2981,7 @@ static K kamend4_(K d, K i, K f, K y) {
             _k(pf->ri); pf->ri=i0;
             if(n(i2)) {
               if(sp==sm) stack=xrealloc(stack,sizeof(sf)*(sm*=2));
-              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){t, i2, k_(y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               continue;
             }
             else {
@@ -2941,7 +3006,7 @@ static K kamend4_(K d, K i, K f, K y) {
               if(pf->j>=n(i0)) { _k(i0); _k(i2); _k(ym); e=KERR_INDEX; goto cleanup; }
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pi0[pf->j]]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pi0[pf->j]]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               _k(ym);
               continue;
             }
@@ -2966,7 +3031,7 @@ static K kamend4_(K d, K i, K f, K y) {
               if(pf->j>=n(i0)) { _k(i0); _k(i2); _k(ym); e=KERR_INDEX; goto cleanup; }
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pj0[pf->j]]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pj0[pf->j]]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               _k(ym);
               continue;
             }
@@ -2990,7 +3055,7 @@ static K kamend4_(K d, K i, K f, K y) {
               if(pf->j>=n(d_)) { _k(i0); _k(i2); _k(ym); e=KERR_INDEX; goto cleanup; }
               _k(pf->ri); pf->ri=i0;
               if(sp==sm) { i64 pfx=pf-stack; stack=xrealloc(stack,sizeof(sf)*(sm*=2)); pf=&stack[pfx]; }
-              stack[sp]=(sf){k_(pdu[pf->j]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0}; ++sp;
+              stack[sp]=(sf){k_(pdu[pf->j]), i2, k_(ym?pym[pf->j]:y_), 0, 0, sp-1, 0, 0, 0}; ++sp;
               _k(ym);
               continue;
             }
@@ -3061,8 +3126,7 @@ cleanup:
 }
 
 K kamend4(K d, K i, K f, K y) {
-  K r,e,sym=0;
-  int kt=0;
+  K r,e,sym=0,own=0;
 
   if(d==inull||i==inull||f==inull||y==inull) {
     K args=tn(0,4); K *pa=px(args);
@@ -3079,13 +3143,7 @@ K kamend4(K d, K i, K f, K y) {
   if(!d) { e=KERR_TYPE; goto cleanup; }
   if(s(i)) { e=KERR_TYPE; goto cleanup; }
   if(!ISF(f)) { e=KERR_TYPE; goto cleanup; }
-  if(4==T(d)&&!s(d)) {
-    if('.'==*sk(d)||0==*sk(d)) kt=1;
-    K d2=scope_get(scope_home(),d); sym=d; d=d2;  /* the fn's namespace, not the caller's */
-    if(E(d)) d=null;
-    else if(kt) ;
-    else if(T(d)<=0 && 1<((ko*)(b(48)&d))->r) { K d2=kcp(d); _k(d); d=d2; }
-  }
+  if(4==T(d)&&!s(d)) { sym=d; d=hget(sym,&own); }
   /* value path: copy only when shared, like kamend3.  Shared interior
      children are privatized per level by amend_privatize in the descent,
      so the spine refcount alone decides here. */
@@ -3098,8 +3156,7 @@ K kamend4(K d, K i, K f, K y) {
   r=kamend4_(d,i,f,y);
 
   if(E(r)) return r;
-  else if(sym && kt) { _k(r); if(nwatch) watch_fire_fq(sk(sym)); return sym; }
-  else if(sym) { K p=scope_set(scope_home(),sym,r); if(E(p)) return p; _k(p); return sym; }
+  else if(sym) return hput(sym,r,own);
   else return r;
 cleanup:
   _k(d); _k(i); _k(f); _k(y);

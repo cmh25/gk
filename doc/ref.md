@@ -680,7 +680,9 @@ Apply callable `a` to argument list `x` (typically `x` is a list of values).
 3
 ```
 
-**The surrounding spaces are required.** `.` is the one verb that needs them: written tight, `a.x` parses as **dot-indexing** (member access into a dictionary / namespace), not apply. Compare:
+Every callable takes `x` as its argument list, a projection included: `(1,) . ,2` is `(1,)[2]`, `(1,) . ()` is `(1,)[]`, and `(1,) . 2 3` is a `valence` error, two arguments for a function of one. It is `@` that hands its right side over whole: `(1,)@2 3` is `1 2 3`.
+
+**A space is required between the dot and a name.** `.` is the one verb that needs it: a dot with a letter right after it joins a name, so written tight, `a.x` parses as **dot-indexing** (member access into a dictionary / namespace), not apply. Compare:
 
 ```
   a:{x*y}
@@ -695,6 +697,12 @@ a.x
 
 This is the sole spacing exception among the dyads — everywhere else `a.x`-style juxtaposition is unambiguous.
 
+Any other dot after a name is the verb and needs no space: `f.'t` is `f .'t`, `f.(1 2)` is `f . 1 2`, and `f.` alone is the projection `f .`. A digit after the dot makes a number, so `f.5` is `f` applied to `0.5`.
+
+A projection is displayed with its two parts side by side (`1+`, `"abc"in`), except where they would read back as one token: a dot after a number, and a named verb or a file verb after a number or a symbol, are set off by a space — `1 2 3 .`, `1 2 3 in`, `` `f 0: `` (`1 2 3.` is a float vector, `` `fin `` a symbol). The members of a composition are spaced by the same rule: `abs floor`.
+
+A bare symbol reads the same way: `` `f.'t `` is `` `f .'t `` and `` `d. `` is the projection `` `d . ``. A symbol whose text is not a name or a dotted path is therefore written, and printed, with quotes: `` `"a." ``, `` `"a.1" ``, `` `"." ``. Such a symbol names nothing: used as a handle it reads as `nul`, like an undefined name.
+
 **Empty right argument.** When `a` is *data*, `.` indexes at depth and an
 empty path of **any** type is `a` itself.
 
@@ -704,6 +712,8 @@ empty path of **any** type is `a` itself.
   10 . ()
 10
 ```
+
+The two things that hold items without being a vector are the exception, and only for the untyped `()`, which is the empty index there: `d . ()` is `d[]`, [the values of the dict](#valence-dictionaries), and `nul . ()` is `nul[]`, which is [`()`](#nul-index). A typed empty path is still the value itself (`d . !0` is `d`).
 
 When `a` is a *function*, a typed empty as the argument list calls with
 that type's **prototype** argument — `f . 0#0` is `f[0]`, `f . 0#0.0` is
@@ -768,7 +778,7 @@ Select from `a` at indices `x`. `x` is usually int indices (atom or vector).
 
 - An **integer** index (atom or vector, `i32` or `i64`) returns itself.
 - A **symbol** index misses, as a lookup in something that holds nothing: `` nul `b `` is `nul`.
-- An **empty** index gives `()`. So does `nul nul`, and its bracket spellings `nul[]` and `nul[nul]`.
+- An **empty** index gives `()`. So does `nul nul`, and its spellings `nul[]`, `nul[nul]` and `nul . ()`.
 - Anything else — a char, a float, a dict, a lambda — is **not an index at all**: `type` error.
 
 ```
@@ -802,7 +812,7 @@ The other side, `x nul`, is the **elided index** — "all the elements of `x`":
 The two sides are different operations, so they do not compose into a law. Two consequences worth stating:
 
 1. **A non-`nul` atom cannot be indexed by anything** — not by an integer, and not by `nul` or `()` either. `5 nul`, `5[nul]`, `5[]` and `1[2]` all raise `rank`. Only `nul` itself, being a vector, accepts an index.
-2. **A path applies one level at a time.** `nul . (i;j)` is `(nul[i])[j]`, i.e. `i[j]` — so `nul[1;2]` ranks out, and is *not* `nul 1 2`. A one-element path is a single index: `nul . ,1` is `1`.
+2. **A path applies one level at a time**, as a path into any list. `nul . (i;j)` is `(nul[i])[j]`, i.e. `i[j]` — so `nul[1;2]` ranks out, and is *not* `nul 1 2`. A symbol level misses and the path goes on from `nul`: `` nul . `a`b `` is `nul`, and so is a path through a dict key that is not there, `` d . `nokey`b ``. An elided level takes each item, and `nul` has none: `nul[;2]` is `()`. A one-element path is a single index: `nul . ,1` is `1` and `` nul . ,`a `` is `nul`. The empty path `()` is the empty index, as it is [for a dict](#valence-dictionaries): `nul . ()` is `nul[]`, which is `()`.
 
 A **symbol atom is a handle**: applying or indexing one derefs the variable of that name in the current scope. This is the read side of pass-by-reference (see [`@[x;i;f;y]` amend](#q-amend-at)), and it works through a symbol *value*, not just a literal.
 
@@ -1520,6 +1530,41 @@ If `x` is a symbol naming a variable, the amend is applied **by reference** — 
 1 12 3 4
 ```
 
+The symbol can be a name or a path, relative or absolute (`` `a ``, `` `d.a ``, `` `.k.d.a ``), and the result is the same in each case: the amend on the variable's value, assigned back to that name. A name that does not exist is created, with the directories on its path, starting from [`nul`](#nul-index); a value that another variable or an argument also holds is not changed for them. The same holds for `.[x;i;f]` and the tetradic forms.
+
+```
+  .[`.k.q.r;();:;9]         / makes q, then q.r
+`.k.q.r
+  q.r
+9
+  v:1 2 3;w:v
+  .[`.k.v;();,;4]
+`.k.v
+  (v;w)
+(1 2 3 4
+ 1 2 3)
+```
+
+An assignment that cannot be made is an error: a symbol whose text is not a name (`` .[`"1d";();:;5] `` is `domain`), a reserved name, or replacing the current directory or one of its parents (their keys can be amended, `` .[`.k;`a;:;5] ``). With a function behind the handle, `` @[`f;x;:] `` is the [error trap](#error-trapping) of `f x`; it assigns nothing.
+
+As the target of an amend, [`nul`](#nul-index) is the empty dict, at every level of a path. A name that does not exist reads as `nul`, so amending keys into one builds the dict, with `@`, with `.` and with indexed assignment alike:
+
+```
+  @[nul;`a;:;1]
+.,(`a;1;)
+  .[`u;`p`q;:;5]            / u does not exist
+`u
+  u
+.,(`p
+   .,(`q;5;)
+   )
+  w[`a;`b]:1                / nor does w
+  w.a.b
+1
+```
+
+A key that is not there yet is `nul` to `f` (`` .[d;`new;,;9] `` stores `(nul;9)`). A target that comes out with nothing put in is still `nul`: `@[nul;();:;9]` is `nul`. A key is made by what is put under it, so a path that reaches nothing there leaves it out: `` .[.();(`b`c;);-] `` is `.()`. Any other index is an index into an empty dict, so `.[nul;0;:;9]` is a `type` error. This is the one place the amend parts from the [read](#nul-index): `nul . 0` is `0`, but an integer item of `nul` cannot be replaced.
+
 To **replace** rather than transform, use the [tetradic form](#q-amend-at) with `:` as `f`.
 
 <details>
@@ -1873,9 +1918,51 @@ must be an int or long.
 ,,,,,0
 ```
 
+**Held with its left argument** — `g:10{x+y}/` is the verb with its left
+argument in place, and it applies as the infix spelling does: the verb's
+valence picks the mode, so `g 2 3` is `10{x+y}/2 3` (eachright) while
+`h:5{x+1}/` then `h 0` is the `do`.
+
+**Held as a value** — an adverbed verb saved to a name, passed as an argument
+or parenthesised is still that verb, and every way of applying it means what
+the inline spelling means. With `h:+/`, each of `h[a;x]`, `a h x` and
+`.[h;(a;x)]` is `a+/x`; `h x` and `h[x]` are `+/x`; `h[a;]` is the projection
+`+/[a;]`. The verb under the adverb may be anything that applies — a lambda,
+a projection, a builtin, a composition, a primitive with its left operand, a
+list or a dictionary — and the derived verb prints with the parentheses it
+needs to read back: `(floor sqrt)\`, `(10-)\`, `2(1 2 0)/`.
+
+```
+  h:+/
+  h[1 2;10 20]
+(11 12
+ 21 22)
+  c:floor sqrt
+  h:c\
+  h 16.0
+16 4 2 1.0
+  h[2;16.0]
+16 4 2.0
+  h
+(floor sqrt)\
+```
+
+**Through a further adverb** — a count or a test for a monad is still read
+when more adverbs follow the over or scan: `2 f\'x` is `2 f\x` for each item
+of `x`.
+
+```
+  2{x*2}\'1 5
+(1 2 4
+ 5 10 20)
+  {x<9}{x*2}\'1 5
+(1 2 4 8 16
+ 5 10)
+```
+
 **A list as the verb** — a list is a monad of its index, so `/` and `\`
 iterate by indexing: `v/x` and `v\x` follow `x`, `v[x]`, `v[v[x]]`, … to a
-fixed point. As for a monadic function, an int on the left is a count and a
+fixed point. A dictionary iterates the same way, through its keys. As for a monadic function, an int on the left is a count and a
 monadic predicate is a while condition (`n v/x` is `v/[n;x]`). Any other left
 value is not a controller: `l v/x` indexes `l` by the result.
 
@@ -1917,6 +2004,10 @@ spelling is `eachright`); express it with an ignored third argument:
 2
   m[;1]        / all rows, col 1
 2 5
+  m[1][0]      / one step at a time
+4
+  (|m)[0][1]   / behind any parenthesised value
+5
 ```
 
 ### Dictionary Indexing
@@ -1959,6 +2050,10 @@ expression or ends a function body.
   a
 0 9 9 3 4
 ```
+
+The index must be one the target can take: a symbol index on a vector is a
+`type` error (`a[`x]:5`), and nothing is assigned. On a name that does not
+exist yet, a symbol index builds a dict: see [amend](#t-amend-at).
 
 ### Quiet Values
 
@@ -2178,6 +2273,9 @@ This is a rule about functions of fixed valence: lambdas, builtins and predefine
 Primitives, derived verbs (`+/`), trains and file verbs are ambivalent, so a bracket call
 that fills every slot simply applies them: `#[x]` is `#x`, `-[5]` is `-5`, `+/[x]` is the sum.
 To project one, leave a hole: `#[x;]` fixes the left argument, `#[;2]` the right.
+A primitive with its left operand and nothing to its right is that same projection,
+whatever the operand is written as: `2+`, `(f 1)+` and `f[1]+` alike. The primitive may carry
+adverbs (`f[1]+/` is `1+/`).
 ```
   f:{x,y,z}
   val f
@@ -2199,6 +2297,8 @@ valence error
 ^
 >
 ```
+
+An empty slot counts as a parameter position, so `{x+y}[;;1]` (three slots for two parameters) is a valence error too, not a projection. A function that names no parameter has valence one ([below](#valence-zero)): `{1}[1;2]`, `{1}[;1]` and `@[v;i;{1};y]`, which calls its function with two arguments, are valence errors.
 
 <a id="valence-zero"></a>
 ### Valence Zero?
@@ -2370,6 +2470,30 @@ A *bare* inline spelling is train syntax instead, where a dyad-capable verb
 between two operands binds the left one as its argument (the K3 reading):
 `{x}<2+` is `<` with `{x}` bound on the left (a type error when applied),
 while `{x}(<2+)` is the composition — the parentheses close the value.
+The left operand may be written any way: `1+-`, `(f 1)+-` and `f[1]+-` are
+the same train, and an application that returns a function is bound like the
+lambda above.
+
+A verb with no dyadic form — a builtin monad such as `abs` — has no left
+argument to bind. The operand before it is a member of the train instead,
+applied to what the members after it return, so the train called on `x` gives
+what the same text gives with `x` written after it. The operand may be any
+value: a function is applied, a list is indexed.
+
+```
+  {x*2} abs floor -1.2
+4.0
+  c:{x*2} abs floor
+  c
+{x*2}abs floor
+  c -1.2
+4.0
+  v:10 20 30
+  v abs -1
+20
+  (v abs) -1
+20
+```
 
 <a id="compositions-rule"></a>
 ### Juxtaposition Rule
@@ -3151,6 +3275,11 @@ To trap remote errors locally:
   @[{h 4:x};"1+`foo";:]
 (1;"type")
 ```
+
+A reply that this process cannot deserialize raises the decode error (`parse`,
+`type`, ...) from the call in the same way, and the handle stays usable. The
+usual cause is a closure sent by a different gk version whose definition this
+one does not parse.
 
 #### Async result
 

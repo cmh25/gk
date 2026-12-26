@@ -1,0 +1,74 @@
+/ a path into nul applies one level at a time, as a path into any list; nul i is the item at i
+nul . ,1
+nul . ,1 2
+4:nul . ,`a
+nul . ,`a`b
+nul . ,nul
+nul . ,()
+4:nul . `a`b
+4:nul . `a`b`c
+4:nul[`a;`b]
+4:nul[`a][`b]
+nul . (`a;2)
+nul . (`a;nul)
+nul . (`a`b;`c)
+nul . (`a`b;2)
+/ an elided index takes each item, and nul has none
+nul . (nul;2)
+nul[;2]
+nul[`a;]
+nul . (nul;nul)
+/ the empty path () is the empty index, as for a dict: d . () is d[] is d[nul]
+nul . ()
+nul[]
+nul[nul]
+(nul . ())~nul[]
+nul . nul
+nul@()
+/ ... and a typed empty path is nul itself, as for a dict
+4:nul . !0
+4:nul . 0#`
+/ what is not an index is not one in a path either
+@[{nul . x};,"b";:]
+@[{nul . x};,1.5;:]
+@[{nul . x};,{x};:]
+@[{nul . x};"ab";:]
+@[{nul . x};("b";0);:]
+/ an integer item is an atom, and an atom has no items
+@[{nul . x};1 2;:]
+@[{nul . x};(1 2;0);:]
+@[{nul . x};(2;`a);:]
+@[{nul . x};(1 2;nul);:]
+@[.;"nul[1;2]";:]
+@[.;"nul[2;]";:]
+/ an undefined handle reads the same
+4:`nosuch . `a`b
+4:`nosuch[`a;`b]
+`nosuch[;2]
+`nosuch . ,`a`b
+`nosuch . ()
+`nosuch[]
+/ a path through a key that is not there goes on from nul
+d:.((`a;1 2);(`b;.,(`c;5)))
+4:d . `zz`y
+4:d . `zz`y`x
+4:d[`zz;`y]
+4:d . `b`zz`y
+4:d[`b;`zz;`y]
+4:`d . `b`zz`y
+d . `b`c
+d . (`zz;2)
+d[`zz;]
+@[{d . x};`a`y;:]
+@[{d . x};`b`c`y;:]
+/ a path of symbols can be any length; a level that is a vector of indices nests, and nesting has a limit
+4:nul . 100000#`a
+nul . (100000#`a),7
+#nul . (50#,,`a),,`b`c
+@[{nul . x};20000#,,`a;:]
+/ the read is the value an amend at the same path hands its function
+.[nul;`a`b;{(x;99)}]
+.[nul;(`a`b;`c);{(x;99)}]
+.[nul;();{(x;99)}]
+.[d;`zz`y;{(x;99)}]
+\\

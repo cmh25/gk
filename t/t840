@@ -1,0 +1,54 @@
+/ a dict assigned under itself is its value before the assignment
+d:.((`a;1);(`b;2))
+d.self:d
+d
+d.e:.((`p;1);(`q;2))
+d.e.up:d.e
+d.e
+d.e.f.g:d.e
+d.e.f
+.k.d.e.z:.k.d.e
+!d.e.z
+.k.d.me:.k.d
+!d.me
+o.a.o:0
+o.a.a:o.a
+o
+/ absolute assignment through the current directory leaves other holders alone
+d:.((`a;1);(`b;2))
+g:{.k.d.a:9;x}
+g d
+d
+h:{.k.zz:1;`zz in !x}
+h .k
+zz
+w:d
+.k.d.b:7
+(d;w)
+/ it is the same variable as the plain name, in and out of the directory
+.k.cnt:0
+do[5;.k.cnt+:1]
+cnt
+do[5;.k.p.q.n,:1]
+p.q.n
+#!.k.p
+foo.a:1
+\d .k.foo
+.k.foo.a:2
+a
+.k.foo.b:3
+b
+a:4
+.k.foo.a
+.k.top:5
+\d .k
+foo
+top
+/ a watch on the name fires for either spelling
+m:0
+watch(`cnt;"m+:1")
+.k.cnt:1
+cnt:2
+.k.cnt+:1
+m
+\\

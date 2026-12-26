@@ -427,6 +427,21 @@ K avdo(K f, K a, K x, char *av) {
       /* dyadic: iterate (a,x) in lockstep, leftward, or rightward */
       if(!x) { r=kerror("type"); _k(f); _k(a); }
       else if(isfn) {
+        /* Under / or \ a MONAD reads its left argument as the do count or the
+           while test.  The infix and bracket spellings settle that before
+           they call here, so only a controller that comes through further
+           adverbs arrives: 2 f\'x, each of the do, or 2 h'x over a held
+           h:f\.  It used to go to each-left, which calls the monad with two
+           arguments. */
+        K vfk=val(f); i32 vf1=0;
+        if(E(vfk)) _k(vfk); else vf1=1==ik(vfk);
+        if(vf1 && (*av=='/'||*av=='\\')
+           && (intatom(a) || (ISF(a) && 1==ik(val(a))))) {
+          int sc='\\'==*av;
+          if(intatom(a)) r=sc?scanmonadn(k_(f),k_(a),k_(x),""):overmonadn(k_(f),k_(a),k_(x),"");
+          else r=sc?scanmonadb(k_(f),k_(a),k_(x),""):overmonadb(k_(f),k_(a),k_(x),"");
+        }
+        else
         if(*av=='\'') r=eachfe(f,a,x,"");
         else if(*av=='/') r=eachrightfe(f,a,x,"");
         else if(*av=='\\') r=eachleftfe(f,a,x,"");

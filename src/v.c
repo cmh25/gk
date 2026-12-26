@@ -172,6 +172,7 @@ K dotcb(K a,K x) {
       t=k_(a);
       for(size_t i=0;i<nx;i++) {
         if(!*pxs[i]) { _k(t); r=KERR_DOMAIN; break; }
+        if(t==null) { r=null; continue; }  /* under a key that is not there every key misses: nul `b is nul (t841) */
         if(0x80!=s(t)) { _k(t); r=KERR_RANK; break; }
         r=dget(t,pxs[i]);_k(t);
         if(!r) r=null;
@@ -322,7 +323,7 @@ K dotcb(K a,K x) {
     default: r=fe(k_(a),0,k_(x),"");
     }
   }
-  else if(0xd0==s(a)) {
+  else if(0xd0==s(a)||0xd7==s(a)) { /* fixed dyad, seeded fold (10 f/): one argument */
     switch(tx) {
     case -1: case -2: case -3: case -4: case -8: case -9: case 0:
       t=kmix(x); if(E(t)) { --d; return t; }
