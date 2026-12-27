@@ -81,7 +81,10 @@ K atcb(K a,K x) {
                            the wrapper via fapply. */
     r=fe(k_(a),0,k_(x),"");
   }
-  else if(0xd7==s(a)) {
+  else if(0xd0==s(a)||0xd7==s(a)) { /* fixed dyad (1+), seeded fold: x is its one
+                                       argument.  f@x and @[f;]x were applied before
+                                       they got here; the trap @[1+;5;:] and f@'x
+                                       were not, and were a type error (t850). */
     r=fe(k_(a),0,k_(x),"");
   }
   //else r=k(13,k_(a),k_(x)); // symbol could have resolved to a primitive type

@@ -701,6 +701,8 @@ Any other dot after a name is the verb and needs no space: `f.'t` is `f .'t`, `f
 
 A projection is displayed with its two parts side by side (`1+`, `"abc"in`), except where they would read back as one token: a dot after a number, and a named verb or a file verb after a number or a symbol, are set off by a space — `1 2 3 .`, `1 2 3 in`, `` `f 0: `` (`1 2 3.` is a float vector, `` `fin `` a symbol). The members of a composition are spaced by the same rule: `abs floor`.
 
+A value shown inside a function's display is written so that it reads back as that value. One whose spelling opens with a verb is closed in parentheses — `(,1)+`, `(!0),`, a dictionary — since `,1+` is the train of `,` and `1+`; `nul` is spelled out (`nul,`). In a composition a number or a symbol that would run into the literal after it is closed in parentheses, and a negative literal is set off by a space only where the minus would otherwise be the dyad, after a noun or a closing bracket: `(10 20 30)1 abs`, `(10 20 30) -1 abs`, but `2+-3 abs` and `abs-1+`. A number after a minus that would take it for its sign is set off the same way: `abs- 2+`. A noun in a train can stand in front of a verb only when the verb was held in a name (`b:+` then `w b abs`): it is applied to what the verb returns. Written side by side the verb would take it as a left operand, so the display writes the `@` that juxtaposition leaves out: `10 20 30@+abs`. A lambda with an adverb keeps its parentheses in front of another member: `({x+y}/)abs`.
+
 A bare symbol reads the same way: `` `f.'t `` is `` `f .'t `` and `` `d. `` is the projection `` `d . ``. A symbol whose text is not a name or a dotted path is therefore written, and printed, with quotes: `` `"a." ``, `` `"a.1" ``, `` `"." ``. Such a symbol names nothing: used as a handle it reads as `nul`, like an undefined name.
 
 **Empty right argument.** When `a` is *data*, `.` indexes at depth and an
@@ -2493,6 +2495,23 @@ value: a function is applied, a list is indexed.
 20
   (v abs) -1
 20
+```
+
+The same holds for any train whose first verb has no left slot open: one that
+already holds its left operand (`1-`), or a bracket projection (`-[1;]`). An
+operand before it is a member, not a second left argument. Only a bare verb
+still waiting for its left operand binds it (`v - abs` is `v-` then `abs`).
+
+```
+  c:v 1 - abs
+  c
+(10 20 30)1-abs
+  c 1
+10
+  v 1 - abs 1
+10
+  (v -[1;] abs) 1
+10
 ```
 
 <a id="compositions-rule"></a>

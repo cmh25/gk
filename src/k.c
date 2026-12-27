@@ -397,12 +397,167 @@ static void psa(K x, char *s, char *e) {
    number or a symbol running into a named verb or a file verb (`a in printed
    `ain, 1 jd printed 1jd, `f 0: printed `f0:), two names (abs floor printed
    absfloor), and a dot after a number or a name or before either (1 2 3 . printed
-   1 2 3., a float vector).  A space goes there, so the display reads back as
+   1 2 3., a float vector), and the empty symbol before a string (` "a" printed
+   `"a", the symbol a).  A space goes there, so the display reads back as
    the function it shows (t837). */
 static int pjw(int c) { return isalnum((unsigned char)c)||c=='.'; }
 static void pjoin(size_t at) {
   const char *m=mbuffer();
-  if(at && at<mlen() && (pjw(m[at-1])||m[at-1]=='`') && pjw(m[at])) mgap(at);
+  if(at && at<mlen() && (((pjw(m[at-1])||m[at-1]=='`') && pjw(m[at])) || (m[at-1]=='`' && m[at]=='"'))) mgap(at);
+}
+
+/* A plain value shown inside a function's display -- the left operand of a
+   fixed dyad, a seed, a value member of a train -- has to read back as that
+   value (t849):
+
+   - a spelling that opens with a verb is closed in parentheses: a list of
+     one or no items (,1  !0  0#0.0  ,"a") and a dictionary.  (,1)+ was
+     printed ,1+ , the train of , and 1+ .
+   - nul is spelled out; it prints as nothing, so nul, was printed , .
+   - a member that would run into the literal after it is closed in
+     parentheses: two numbers or two symbols side by side are one vector.
+     w 1 - abs is (10 20 30)1-abs, not 10 20 30 1-abs.
+   - a negative literal right after a noun, ) or ] gets a space in front;
+     without it the minus is the dyad: (10 20 30) -1 abs .  After a verb, a
+     verb's name or a lambda the lexer reads the literal as it stands, and no
+     space is added: 2+-3 abs, abs-1+, {x*2}-1+ .
+   - a number after a minus that would take it for its sign gets a space in
+     front: the lexer reads -1 as a literal unless a noun stands directly
+     before the minus, and a lambda or a verb's name does not count.
+     {x*2}- 1+ was printed {x*2}-1+ , the lambda and the fixed dyad -1+ . */
+static int pvplain(K v) { return v && !E(v) && (!s(v) || 0x80==s(v)); }
+static int pvopen(K v) {  /* spelling opens with a verb */
+  if(0x80==s(v)) return 1;
+  if(T(v)<0) return n(v)<2 && !(-3==T(v) && !n(v));
+  return !T(v) && 1==n(v);
+}
+static int pvclass(K v) {  /* 1 number, 2 symbol: two of a class side by side lex as one vector */
+  i8 t=T(v)<0?-T(v):T(v);
+  if(s(v) || pvopen(v)) return 0;
+  return (1==t||2==t||8==t||9==t) ? 1 : 4==t ? 2 : 0;
+}
+/* the plain value a member's spelling opens with: the member, or the left
+   operand of a fixed dyad */
+static K pvlead(K m) {
+  if(pvplain(m)) return m;
+  if(0xd0==s(m)) { K a=((K*)px(m))[0]; if(pvplain(a)) return a; }
+  return 0;
+}
+/* the value member m needs parentheses in front of the member after it */
+static int pvparen(K m, K after) {
+  K l;
+  if(!pvplain(m)) return 0;
+  if(pvopen(m)) return 1;
+  l=pvlead(after);
+  return l && pvclass(m) && pvclass(m)==pvclass(l);
+}
+static void pv(K v, char *s, char *e, char *s0) {
+  if(v==null) mprintf("%snul%s",s,e);
+  else if(pvplain(v) && pvopen(v)) { mprintf("%s(",s); kprint_(v,"","",s0); mprintf(")%s",e); }
+  else kprint_(v,s,e,s0);
+}
+/* a verb held as a value: a primitive, a named dyad, either with an adverb */
+static int pvbare(K m) {
+  if(0xda==s(m)) { K f=((K*)px(m))[0]; return 0xc0==s(f)||0xc7==s(f); }
+  return 0xc0==s(m)||0xc7==s(m)||0xce==s(m);
+}
+/* a fixed dyad whose left operand is a verb, printed (abs)+ , (+/)- : in
+   front of another member those parentheses would read as a member of their
+   own, (abs)+floor as the train of abs, + and floor, so the fixed dyad is
+   closed in parentheses of its own: ((abs)+)floor.  A left operand that is a
+   noun to the parser -- a lambda with an adverb, a fixed dyad, a train --
+   reads back as it stands: ({x}')+- , (1+),abs . */
+static int pvfnseed(K m) {
+  K a;
+  if(0xd0!=s(m)) return 0;
+  a=((K*)px(m))[0];
+  return a && !E(a) && (0xc6==s(a)||0xc9==s(a)||pvbare(a));
+}
+/* A bare verb written after a noun or a closing parenthesis takes what
+   stands there as its left operand: 10 20 30+abs is 10 20 30+ then abs.  A
+   noun standing in a train before a verb member (w b abs with b:+) is not
+   that: it is applied to what the verb returns.  Juxtaposition is @ left
+   unwritten, so here the display writes it: 10 20 30@+abs.  The same after a
+   function closed in parentheses when a value comes next, which it would be
+   applied to on the spot: ((abs)+)@2+ (t849).
+   closed: 0 the member stands as it is, 1 a value in parentheses, 2 a
+   function in parentheses. */
+static int pvnoun(K m) {
+  if(m==null||pvplain(m)||0xc3==s(m)) return 1;
+  return 0xd9==s(m) && 0xc3==s(((K*)px(m))[0]);
+}
+static void pvapply(K *pff, u64 nf, u64 i, int closed) {
+  K nxt;
+  if(i+1>=nf) return;
+  nxt=pff[i+1];
+  if(pvbare(nxt) ? (closed||pvnoun(pff[i])) : (2==closed && nxt!=null && pvlead(nxt))) mprintf("@");
+}
+/* Does the text of length e end a noun, as the lexer sees it when a minus
+   comes next: a number, a symbol, a string, nul, a closing ) or ].  There the
+   minus is the dyad.  After anything else -- a verb, an adverb, a verb's name
+   (abs-1 is abs and -1), a lambda's brace -- it is the sign of a number that
+   follows it. */
+static int pvnounend(const char *b, size_t e) {
+  size_t i=e;
+  int c;
+  if(!e) return 0;
+  c=(unsigned char)b[e-1];
+  if(')'==c||']'==c||'"'==c||'`'==c) return 1;
+  if(!isalnum(c)) return 0;
+  while(i && (isalnum((unsigned char)b[i-1])||'.'==b[i-1]||'_'==b[i-1])) --i;
+  if(i && '`'==b[i-1]) return 1;                /* symbol */
+  if(!isalpha((unsigned char)b[i])) return 1;   /* number */
+  return 3==e-i && !strncmp(b+i,"nul",3);
+}
+/* a bracket projection of a verb, -[1;] mul[2;]: a verb to the parser, but
+   the left operand of a , @ or . that comes after it.  In front of one of
+   those held as a member it is closed in parentheses and applied: (-[1;])@,abs */
+static int pvverbproj(K m) { return 0xd9==s(m) && 0xc3!=s(((K*)px(m))[0]); }
+static int pvopverb(K m) { u32 c; if(0xc0!=s(m)) return 0; c=ck(m)%32; return c<strlen(P) && strchr(",@.",P[c]); }
+/* a lambda with an adverb, ({x+y}/): in front of another member it keeps its
+   parentheses, {x+y}/abs is the fold applied to abs */
+static int pvavlam(K m) { return 0xda==s(m) && 0xc3==s(((K*)px(m))[0]); }
+/* a fixed dyad whose left operand is a bracket projection of a verb,
+   (-[1;])+ : alone it is printed -[1;]+ , but in front of another member the
+   projection would join the train as a verb of its own, so it keeps its
+   parentheses there: (-[1;])+abs */
+static int pvprojseed(K m) {
+  K a;
+  if(0xd0!=s(m)) return 0;
+  a=((K*)px(m))[0];
+  return a && !E(a) && 0xd9==s(a) && 0xc3!=s(((K*)px(a))[0]);
+}
+/* the verb of a fixed dyad */
+static void pd0verb(K v, char *e, char *s0) {
+  if(s(v)) kprint_(v,"",e,s0);
+  else { u32 c=ck(v)%32; if(c<strlen(P)) mprintf("%c%s",P[c],e); else mprintf("%s",e); }
+}
+/* member i of a composition, after the members before it */
+static void pvmember(K *pff, u64 nf, u64 i) {
+  K m=pff[i];
+  int closed=0;
+  if(i+1<nf && (pvparen(m,pff[i+1]) || pvfnseed(m) || pvavlam(m) || (pvverbproj(m) && pvopverb(pff[i+1])))) {
+    mprintf("("); kprint_(m,"","",""); mprintf(")");
+    closed=pvavlam(m)?0:pvplain(m)?1:2;
+  }
+  else {
+    size_t at=mlen();
+    if(m==null) mprintf("nul");
+    else if(i+1<nf && pvprojseed(m)) { K *pm=px(m); mprintf("("); kprint_(pm[0],"","",""); mprintf(")"); pd0verb(pm[1],"",""); }
+    else kprint_(m,"","","");
+    if(i && at && at<mlen()) {
+      const char *b=mbuffer();
+      int sp=0;
+      if(pvlead(m)) {
+        /* a negative literal where the minus would be the dyad; a number
+           after a minus that would take it for its sign */
+        if('-'==b[at]) { if(pvnounend(b,at)) mgap(at); sp=1; }
+        else if('-'==b[at-1] && (isdigit((unsigned char)b[at])||'.'==b[at]) && !pvnounend(b,at-1)) { mgap(at); sp=1; }
+      }
+      if(!sp) pjoin(at);
+    }
+  }
+  pvapply(pff,nf,i,closed);
 }
 
 const char* kprint_(K x, char *s, char *e, char *s0) {
@@ -554,7 +709,7 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
       K av=px[1];
       if(n(av)) {
         mprintf("%s(",s);
-        i(n(f),size_t at=mlen();kprint_(pff[i],"","","");if(i)pjoin(at))
+        i(n(f),pvmember(pff,n(f),i))
         mprintf(")%s%s",(char*)px(av),e);
       }
       else {
@@ -562,20 +717,22 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
         i(n(f),
           /* A fixed-left dyad immediately after monadic - needs an explicit
              value boundary.  `-(2+)` reparses as composition; `-2+`
-             reparses as a negative literal followed by +.  A NESTED
+             reparses as a negative literal followed by +.  That is the
+             spelling when the minus is the first member; after another member
+             the parentheses are an argument (abs-(2+) is a type error) and
+             pvmember sets the number off with a space: abs- 2+ .  A NESTED
              composition member likewise: flat `{x}<2+` re-parses as the
              bare train (dyadic < reading); `{x}(<2+)` re-parses as the
              value juxtaposition that built it.  Other train adjacency is
              already unambiguous and keeps its established compact display.
-             A dictionary standing in the train as a value, d abs, is
-             delimited too: its spelling opens with the . verb. */
-          if((i && (0xc5==s(pff[i])
-                    || (0xd0==s(pff[i]) && 0xc0==s(pff[i-1])
-                        && 2==ck(pff[i-1])%32)))
-             || (0x80==s(pff[i]) && i+1<n(f))) {
+             A value standing in the train is pvmember's to delimit. */
+          if(i && (0xc5==s(pff[i])
+                   || (1==i && 0xd0==s(pff[i]) && 0xc0==s(pff[i-1])
+                       && 2==ck(pff[i-1])%32))) {
             mprintf("("); kprint_(pff[i],"","",""); mprintf(")");
+            pvapply(pff,n(f),i,2);
           }
-          else { size_t at=mlen(); kprint_(pff[i],"","",""); if(i) pjoin(at); }
+          else pvmember(pff,n(f),i);
         )
         mprintf("%s",e);
       }
@@ -597,14 +754,12 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
          `{x}+` and `+[;2],` remain the compact, round-trippable spellings. */
       if(px[0] && ISF(px[0]) && 0xc3!=s(px[0]) && 0xd9!=s(px[0])) {
         mprintf("%s(",s); kprint_(px[0],"","",s0); mprintf(")");
-        if(s(px[1])) kprint_(px[1],"",e,s0);
-        else { u32 c2=ck(px[1])%32; if(c2<strlen(P)) mprintf("%s%c%s","",P[c2],e); else mprintf("%s%s","",e); }
+        pd0verb(px[1],e,s0);
       }
       else {
-        kprint_(px[0],s,"",s0);
+        pv(px[0],s,"",s0);
         size_t at=mlen();
-        if(s(px[1])) kprint_(px[1],"",e,s0);
-        else { u32 c2=ck(px[1])%32; if(c2<strlen(P)) mprintf("%s%c%s","",P[c2],e); else mprintf("%s%s","",e); }
+        pd0verb(px[1],e,s0);
         pjoin(at);
       }
       break;
@@ -621,12 +776,12 @@ const char* kprint_(K x, char *s, char *e, char *s0) {
         i8 ts=T(sd)<0?-T(sd):T(sd), td=T(dv)<0?-T(dv):T(dv);
         if((1==ts||2==ts||8==ts||9==ts) && (1==td||2==td||8==td||9==td)) {
           char *avp=(T(pw[1])==-3 && n(pw[1])>0) ? (char*)px(pw[1]) : "";
-          kprint_(sd,s,"",s0);
+          pv(sd,s,"",s0);
           mprintf("("); kprint_(dv,"","",s0); mprintf(")%s%s",avp,e);
           break;
         }
       }
-      kprint_(px[0],s,"",s0);
+      pv(px[0],s,"",s0);
       { size_t at=mlen(); kprint_(px[1],"",e,s0); pjoin(at); }
       break;
     case 0xd9:

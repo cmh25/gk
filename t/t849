@@ -1,0 +1,265 @@
+/ a value in front of a train is a member of it, unless the train's first verb still waits for its left operand:
+/ the train called on x gives what the same text gives with x written after it
+w:10 20 30
+f:{x*2}
+k:1
+m:-1
+q:{{x*2}}
+/ the first verb already holds its left operand (w 1 - abs was the train w-abs, the 1 gone)
+(w 1 - abs) 1
+w 1 - abs 1
+@[w 1 - abs;5;:]
+(f 1 - abs) 5
+f 1 - abs 5
+(w k - abs) 1
+(w 2 + - abs) 1
+w 2 + - abs 1
+(w 3 - abs abs) -1
+(f w 1 - abs) 1
+f w 1 - abs 1
+g:f 1 - abs
+g 5
+g 7
+h:{(f x - abs) y}
+h[1;5]
+h[2;5]
+@[3{x}-*;5;:]
+(q[1] 1 - abs) 5
+q[1] 1 - abs 5
+(w[1 2] 1 - abs) 1
+/ the first verb is a bracket projection (w -[1;] abs lost the projection and could not be applied)
+(w -[1;] abs) 1
+w -[1;] abs 1
+(f -[1;] abs) 5
+f -[1;] abs 5
+(w -[;1] abs) 2
+(w mul[2;] abs) 1
+(w -[2;] abs abs) -1
+/ a bare verb takes the value as its left operand, as before
+(1 + -) 5
+(w - abs) -1
+(w +/ abs) 1 2
+@[{x} - abs;-5;:]
+/ how they display
+w 1 - abs
+w 1 abs
+w m abs
+w m - abs
+f 1 - abs
+f m - abs
+3{x}-*
+w -[1;] abs
+f -[1;] abs
+/ a value inside a function's display is spelled so that it reads back as that value
+rb:{(5:x;(bd x)~bd . 5:x)}
+/ two numbers or two symbols side by side would be one vector: the first is closed in parentheses
+rb[w 1 - abs]
+rb[w 1 abs]
+rb[w k w abs]
+rb[1.5 k abs]
+rb[(0 1 2j) w abs]
+s:`a`b
+t:`c
+rb[s t abs]
+rb[s "ab" abs]
+rb[w t abs]
+rb[w "ab" abs]
+rb[t 1 abs]
+/ a negative literal after another member is set off by a space: the minus is the dyad without it
+rb[w m abs]
+rb[w m - abs]
+rb["abc" m abs]
+rb[t m abs]
+rb[abs m +]
+rb[+ m +]
+c:f m +
+c
+(bd c)~bd . 5:c
+c:f m - abs
+c
+(bd c)~bd . 5:c
+/ a number after a minus that would take it for its sign: a lambda is not a noun to the lexer
+c:f - 1 + abs
+c
+(bd c)~bd . 5:c
+rb[- 1 abs]
+rb[w - 1 + abs]
+rb[1 - 2 +]
+/ a spelling that opens with a verb is closed in parentheses
+a:,1
+b:!0
+d:.((`a;1);(`b;2))
+rb[a+]
+rb[a,]
+rb[a .]
+rb[a in]
+rb[b,]
+rb[(0#0.0)+]
+rb[(0#`),]
+rb[(,"a"),]
+rb[(,`a),]
+rb[(,,1),]
+rb[d,]
+rb[a abs]
+rb[a k abs]
+rb[w a - abs]
+- a +
+(- a +) 5
+(. 5:- a +) 5
+rb[a+/]
+c:a{x+y}/
+c
+(bd c)~bd . 5:c
+c:f a - abs
+c
+(bd c)~bd . 5:c
+rb[""+]
+rb[()+]
+rb[(1;"a")+]
+/ nul is spelled out
+rb[nul,]
+rb[nul abs]
+rb[w nul - abs]
+/ the empty symbol before a string would be a quoted symbol
+rb[(`) "ab" abs]
+rb[(`) in]
+/ a fixed dyad whose left operand is a function, in front of another member
+p:abs
+q:+/
+rb[(p+) abs]
+rb[(q-) abs floor]
+rb[w (p-) abs]
+rb[(1+),]
+rb[((1+),) abs]
+rb[p+]
+c:f (p-) abs
+c
+(bd c)~bd . 5:c
+/ a noun in front of a verb member held in a name is applied to what the verb
+/ returns; side by side the verb would take it as a left operand, so the
+/ display writes the @ that juxtaposition leaves out
+ww:10 20 30
+ff:{x*2}
+vp:+
+c:ww vp abs
+c
+c 1
+(. 5:c) 1
+c -2
+(. 5:c) -2
+(10 20 30+abs) 1
+vo:+/
+c:ww vo abs
+c
+c 1 -1
+(. 5:c) 1 -1
+c:ff vp abs
+c
+c -3
+(. 5:c) -3
+vj:{x+y}[1]
+c:vj vp abs
+c
+c -4
+(. 5:c) -4
+vi:in
+sh:{5:x}
+sh[ww vi abs]
+sh[(,1) vp abs]
+sh[nul vp abs]
+sh[ww 1 vp abs]
+c:ww vp vp abs
+c
+c -2
+(. 5:c) -2
+/ a member in parentheses in front of such a verb
+vt:abs abs
+c:ww vt vp abs
+c
+c -1
+(. 5:c) -1
+c:ff vt vp abs
+c
+c -1
+(. 5:c) -1
+/ a verb in front of it: nothing to add
+sh[abs vp floor]
+sh[(1+) vp abs]
+sh[-[1;] vp abs]
+/ a lambda with an adverb keeps its parentheses in front of another member
+c:({x+y}/) abs
+c
+c 1 -2
+(. 5:c) 1 -2
+vl:{x+y}/
+c:ww vl abs
+c
+c 0 -1
+(. 5:c) 0 -1
+c:abs vl abs
+c
+c 1 -2
+(. 5:c) 1 -2
+/ a fixed dyad with a function on the left, in front of another member:
+/ a verb on the left needs the fixed dyad closed in parentheses of its own,
+/ anything else reads back as it stands
+sd:+/
+c:sd@ abs
+c
+c 1 -2
+(. 5:c) 1 -2
+c:sd@ #
+c
+c 1 -2
+(. 5:c) 1 -2
+c:sd@ 2+
+c
+c 1 -2
+(. 5:c) 1 -2
+c:(ff')@-
+c
+c 1 -2
+(. 5:c) 1 -2
+c:(ff')@ 2*
+c
+c 1 -2
+(. 5:c) 1 -2
+/ a bracket projection of a verb as the left operand keeps its parentheses in front of another member
+c:(-[1;]),
+c
+c:(-[1;]),abs
+c
+#c -3
+#(. 5:c) -3
+/ a verb's name is no noun to the minus after it (abs-1 is abs and -1), so a number
+/ after a minus member is set off there too; (2+) in parentheses only after a first minus
+c:(abs)- 2+
+c
+(bd c)~bd . 5:c
+c 5
+c:(abs)- 1 abs
+c
+(bd c)~bd . 5:c
+c:(+)- 2+
+c
+(bd c)~bd . 5:c
+c:+[1;]- 2+
+c
+(bd c)~bd . 5:c
+c:- 2+
+c
+c 5
+(. 5:c) 5
+/ a bracket projection of a verb in front of a held , @ or . would be its left operand
+vc:,
+vq:-[1;]
+c:vq vc abs
+c
+c -3
+(. 5:c) -3
+va:@
+c:vq va abs
+c
+c -3
+(. 5:c) -3
+\\

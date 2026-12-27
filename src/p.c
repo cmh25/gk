@@ -1153,8 +1153,14 @@ static K rlast(K v, K x0, int ei) {
     }
   }
   else {
+    int e0=E(v);  /* already an error: the token loop reported it */
     v=reduce(v);
     if(v&&v<EMAX) v=kerror(E[v]);
+    if(!e0 && v && E(v) && EFLAG && !EXIT && !SIGNAL && strcmp(sk(v),"abort")) {
+      printerror(v,x0,ei);
+      ++ecount;
+      v=repl();
+    }
   }
   if(0x45==s(v)) { /* '"error" */
     K *pv=px(v);
@@ -4519,13 +4525,20 @@ static pn *postfix_restructure(pgs *s, pn *a, pn *b) {
 static int monad_only_pn(pn *b) {
   return b && b->t==1 && !b->a[0] && (0xc6==s(b->v) || 0xc9==s(b->v));
 }
-/* a bare train whose head has no left slot: a monad-only verb, or a value
-   member already standing there */
+/* a bare train whose head has no left slot open: a monad-only verb, a value
+   member already standing there, a verb that already holds its left operand
+   (1-), a bracket projection (-[1;]).  A value in front of such a train is a
+   member of it.  Only a bare verb still waiting for its left operand takes
+   the value (1+-); the others were written over all the same: w 1 - abs was
+   the train w-abs, the 1 gone, and w -[1;] abs lost the projection and could
+   not be applied (t849). */
 static int train_head_no_left(pn *b) {
   pn *h;
   if(!b || b->t!=7 || b->grouped || !b->m) return 0;
   h=b->a[0];
-  return h && ((h->t==6 && h->member) || (monad_only_pn(h) && !h->a[1]));
+  if(!h) return 0;
+  if(h->t!=1 || h->a[0]) return 1;
+  return monad_only_pn(h) && !h->a[1];
 }
 /* a juxtaposed with the expression b */
 static pn *juxt_pn(pgs *s, pn *a, pn *b) {

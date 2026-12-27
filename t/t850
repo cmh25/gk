@@ -1,0 +1,39 @@
+/ @ applies a fixed dyad or a seeded form held as a value like any other function:
+/ the trap @[1+;5;:] and each over @ (p@'x) were a type error
+@[1+;5;:]
+p:1+
+@[p;5;:]
+@[p;"a";:]
+@[p;1 2 3;:]
+.[p;,5;:]
+q:2 in
+@[q;1 2 3;:]
+@[q;4 5;:]
+g:3 abs/
+g -5
+@[g;-5;:]
+h:10+/
+h 1 2
+@[h;1 2;:]
+w:2 abs\
+@[w;-3;:]
+s:{x<100}{x*2}/
+@[s;3;:]
+/ each, each right, each left over @
+p@'1 2 3
+p@'(1 2;3 4)
+h@'(1 2;3 4)
+g@'-1 -2
+p@/1 2 3
+p@/(1 2;3 4)
+(p;1+;{x+1})@\5
+{x@y}[p]'1 2 3
+@[;5;:]'(p;1+;{x+1};+/)
+/ the argument is one thing, not a list of arguments
+@[p;(1;2);:]
+@[1,;2 3;:]
+/ a value on the left is indexed as before
+(10 20 30)@1
+(1+)@5
+p@5
+\\
