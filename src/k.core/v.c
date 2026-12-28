@@ -1311,7 +1311,7 @@ static K take_(K a, K x) {
         i64 kk=dim[1];
         if(kk<=0 || kk==J_INF) { xfree(dim); return KERR_DOMAIN; }
         if(!nx) { xfree(dim); return tn(0,0); }
-        rows=((i64)nx+kk-1)/kk;
+        rows=(i64)nx/kk+((i64)nx%kk!=0);   /* not (nx+kk-1)/kk: that sum overflows for kk near 0Ij */
         if(rows>=VMAX) { xfree(dim); return KERR_WSFULL; }
         rl=xmalloc((size_t)rows*sizeof(i64));
         for(i64 i=0;i<rows;i++) rl[i]=(i==rows-1)?((i64)nx-i*kk):kk;
@@ -1322,7 +1322,11 @@ static K take_(K a, K x) {
         if(!rows) { xfree(dim); return tn(0,0); }
         if(rows>=VMAX) { xfree(dim); return KERR_WSFULL; }
         rl=xmalloc((size_t)rows*sizeof(i64));
-        { i64 prev=0; for(i64 i=0;i<rows;i++) { i64 b=((i+1)*(i64)nx)/rows; rl[i]=b-prev; prev=b; } }
+        /* row i holds floor((i+1)*n/rows)-floor(i*n/rows) items: the quotient, and one more
+           each time the running remainder passes rows.  The products themselves are not
+           formed: (i+1)*n overflows once rows*n reaches 2^63. */
+        { i64 qq=(i64)nx/rows, rem=(i64)nx%rows, acc=0;
+          for(i64 i=0;i<rows;i++) { acc+=rem; if(acc>=rows) { acc-=rows; rl[i]=qq+1; } else rl[i]=qq; } }
       }
       xfree(dim);
       PRK(rows);
